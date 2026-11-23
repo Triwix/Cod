@@ -9,6 +9,11 @@ There is no separate experimental/personal scheme or opt-in audit bypass.
 
 ## Remaining before submission
 
+- Build 37 remembers each video's speed and section, floats translations,
+  lists web video pages in Recents, adds five Shortcuts actions (Stop
+  Floating, Float Timer, Float Tool, Float Video, Open Document) and reads a
+  PDF or document's text into the teleprompter. See
+  [build-37 notes](docs/features-37.md).
 - Build 35 adds a swipeable shape preview to the tool, teleprompter and PDF
   Flip Pages editors and stops the launch-time screenshot error. Check the
   swipe and haptic on the phone. See [build-35 notes](docs/shape-preview-35.md).

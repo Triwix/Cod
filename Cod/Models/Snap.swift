@@ -50,6 +50,11 @@ struct Snap: Identifiable, Codable, Hashable {
     var lastUsedAt: Date? = nil
     /// When this item was last captured or floated, for Recents ordering.
     var usedAt: Date { lastUsedAt ?? createdAt }
+    // Added in build 37: a video's last speed and section, so floating it
+    // again from Recents plays it the same way.
+    var videoSpeed: Float? = nil
+    var videoSectionStart: Double? = nil
+    var videoSectionEnd: Double? = nil
     var isVideo: Bool { videoExtension != nil }
     var videoFilename: String? {
         guard let ext = videoExtension, ["mp4", "mov", "m4v"].contains(ext) else { return nil }

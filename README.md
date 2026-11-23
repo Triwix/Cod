@@ -7,6 +7,14 @@ Design inspiration: the Snapper jailbreak tweak. This credits the inspiration,
 not an affiliation or endorsement. Cod uses documented Apple APIs on standard iOS.
 Keep this development credit separate from App Store branding and listing copy.
 
+## Shortcuts actions and remembered playback · 1.0 (37)
+
+Floating a video from Recents keeps its speed and section. Translations have a
+Float button, and web video pages are listed in Recents. New Shortcuts actions:
+Stop Floating, Float Timer With Cod, Float Tool With Cod, Float Video With Cod
+and Open Document With Cod. PDFs and documents can become a teleprompter script.
+See [build-37 notes](docs/features-37.md).
+
 ## Video links, speed and documents · 1.0 (36)
 
 Recents no longer duplicates setups and now includes image sets, PDF pages and

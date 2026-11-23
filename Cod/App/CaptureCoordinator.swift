@@ -30,8 +30,9 @@ final class CaptureCoordinator: ObservableObject {
             case editor(FloatingToolConfiguration)
             /// The web video screen, optionally opening a link.
             case web(URL?)
-            /// The Text editor with text read from a document.
-            case text(String)
+            /// The Text editor with text read from a document, a translation
+            /// or a PDF; `teleprompter` opens it as a script.
+            case text(String, teleprompter: Bool = false)
         }
 
         let id = UUID()
@@ -649,10 +650,17 @@ final class CaptureCoordinator: ObservableObject {
         dismissSelectionOnFloatSuccess = false
         isWorking = true
         pip.float(video: reference, sound: sound, repeats: repeats, options: options)
-        if settings.historyLimit != .off, !archivedVideoIDs.contains(reference.id) {
+        reference.savedOptions = options
+        if let snapID = reference.snapID {
+            store.setVideoOptions(options, for: snapID)
+        } else if settings.historyLimit != .off, !archivedVideoIDs.contains(reference.id) {
             archivedVideoIDs.insert(reference.id)
             Task {
-                do { _ = try await store.add(video: reference, limit: settings.historyLimit) }
+                do {
+                    guard let snap = try await store.add(video: reference, limit: settings.historyLimit) else { return }
+                    reference.snapID = snap.id
+                    store.setVideoOptions(reference.savedOptions, for: snap.id)
+                }
                 catch {
                     archivedVideoIDs.remove(reference.id)
                     toast = .failure("Video wasn't saved in Recents", error.localizedDescription)
@@ -666,6 +674,8 @@ final class CaptureCoordinator: ObservableObject {
         Task {
             do {
                 let video = try await VideoReference.copy(from: url)
+                video.snapID = snap.id
+                video.savedOptions = snap.videoOptions
                 prioritizeExplicitInput()
                 // Replaying a saved video must not create a duplicate history item.
                 archivedVideoIDs.insert(video.id)

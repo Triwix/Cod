@@ -15,7 +15,13 @@ final class IntentInbox: ObservableObject {
     @Published var wantsFloatLatest = false
     @Published var pendingQuickFloatRequestID: UUID?
     struct ReferenceInput: Identifiable {
-        enum Content { case text(String), pdf(Data, page: Int), saved(UUID), animated(Data), link(URL) }
+        enum Content {
+            case text(String), pdf(Data, page: Int), saved(UUID), animated(Data), link(URL)
+            /// A Shortcut's file, copied into Cod's temporary folder.
+            case file(URL, autoFloat: Bool)
+            /// A tool setup to float straight away.
+            case tool(FloatingToolConfiguration)
+        }
         let id = UUID()
         let content: Content
     }
@@ -250,6 +256,16 @@ struct CodShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Float Latest Screenshot",
             systemImageName: "pip.enter"
+        )
+        AppShortcut(
+            intent: FloatToolWithCodIntent(),
+            phrases: ["Float \(\.$tool) with \(.applicationName)"],
+            shortTitle: "Float Tool", systemImageName: "stopwatch"
+        )
+        AppShortcut(
+            intent: StopFloatingIntent(),
+            phrases: ["Stop floating with \(.applicationName)", "Stop \(.applicationName)"],
+            shortTitle: "Stop Floating", systemImageName: "pip.exit"
         )
         AppShortcut(
             intent: CropLatestScreenshotIntent(),

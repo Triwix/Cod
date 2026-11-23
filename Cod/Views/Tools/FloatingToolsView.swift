@@ -59,6 +59,7 @@ struct PDFReferenceView: View {
   @State private var preparing = false
   @State private var errorMessage: String?
   @State private var session: FloatingToolSession?
+  @State private var scriptMessage: String?
   @FocusState private var focusedPage: PageField?
 
   init(reference: PDFReference) {
@@ -69,6 +70,18 @@ struct PDFReferenceView: View {
   }
 
   private var autoScroll: Bool { mode == .scroll }
+
+  private func useTextAsScript() {
+    focusedPage = nil
+    let script = reference.script
+    guard !script.isEmpty else {
+      scriptMessage = "This document has no text to read. It may be scanned. Float its pages instead."
+      return
+    }
+    // Floating the script asks for Pro, as for any teleprompter.
+    coordinator.prioritizeExplicitInput()
+    coordinator.route = .init(kind: .text(script, teleprompter: true))
+  }
 
   var body: some View {
     FloatingEditorLayout {
@@ -201,6 +214,18 @@ struct PDFReferenceView: View {
         ReferenceScrollOptions(speed: $speed, position: $position, reference: scrolling)
       }
       if let session { Section("Playback") { FloatingToolPlaybackControls(session: session) } }
+      Section {
+        Button("Use Text as Teleprompter Script", systemImage: "text.alignleft") { useTextAsScript() }
+          .disabled(coordinator.isWorking)
+          .accessibilityIdentifier("pdf-use-text")
+        if let scriptMessage {
+          Text(scriptMessage).foregroundStyle(.secondary).accessibilityIdentifier("pdf-script-message")
+        }
+      } header: {
+        Text("Text")
+      } footer: {
+        Text("Reads the document's text into the Teleprompter, where you can edit it. Scanned pages have no text to read.")
+      }
     }
     .navigationTitle(reference.name).navigationBarTitleDisplayMode(.inline)
     .toolbar {

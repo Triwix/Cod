@@ -202,6 +202,11 @@ Owner decisions raised by the audit (not for Opus):
 
 ## Completed items
 
+- Build 37: video speed and section remembered in Recents, Float on
+  translations, web video pages in Recents, Shortcuts actions (Stop Floating,
+  Float Timer, Float Tool, Float Video, Open Document) and document text as a
+  teleprompter script. See [build 37](docs/features-37.md).
+
 - Build 36: Recents fixes (no light/dark duplicates; image sets, PDF pages and
   documents listed), video speed and sections, Video from a Link, Office/iWork
   and text documents. 307 unit tests; full UI suite 83 tests (4 PiP skips, the

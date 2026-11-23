@@ -140,8 +140,10 @@ subscription in iPhone Settings → your name → Subscriptions.
 
 Documents (Word, PowerPoint, Excel, Pages, Keynote, Numbers, text, Markdown
 and RTF) are converted on the device; Cod doesn't upload them. Video from a Link
-loads the web page you choose in a private web view with no persistent cookies
-or history; the website handles your visit under its own policy. A link shared
+loads the web page you choose in a private web view with no persistent cookies;
+the website handles your visit under its own policy. The addresses and titles
+of pages you open there are listed in Recents on your iPhone, so you can open
+them again, until you remove them or clear Recents. They aren't sent anywhere. A link shared
 to Cod's Share extension is kept in Cod's local container for up to five
 minutes, until you open Cod, and is then deleted. Auto-scroll documents,
 image sets and PDF pages you float are kept as images in Cod's private storage

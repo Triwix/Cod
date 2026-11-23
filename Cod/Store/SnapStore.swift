@@ -149,6 +149,14 @@ final class SnapStore: ObservableObject {
         persistIndex()
     }
 
+    func setVideoOptions(_ options: FloatingVideoOptions, for snapID: Snap.ID) {
+        guard !indexNeedsRecovery else { return }
+        guard let index = snaps.firstIndex(where: { $0.id == snapID }), snaps[index].isVideo,
+              snaps[index].videoOptions != options else { return }
+        snaps[index].videoOptions = options
+        persistIndex()
+    }
+
     func setRecognizedText(_ text: String?, for snapID: Snap.ID) {
         guard !indexNeedsRecovery else { return }
         guard let index = snaps.firstIndex(where: { $0.id == snapID }) else { return }

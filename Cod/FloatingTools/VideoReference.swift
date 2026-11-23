@@ -21,6 +21,10 @@ final class VideoReference: Identifiable {
     let name: String
     let duration: TimeInterval
     let poster: UIImage
+    /// Set when this copy was opened from Recents: the item it came from and
+    /// the speed and section it last floated with.
+    var snapID: UUID?
+    var savedOptions = FloatingVideoOptions()
     private init(url: URL, name: String, duration: TimeInterval, poster: UIImage) {
         self.url = url; self.name = name; self.duration = duration; self.poster = poster
     }

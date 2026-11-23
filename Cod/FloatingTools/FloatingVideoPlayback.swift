@@ -121,3 +121,24 @@ struct FloatingVideoOptions: Equatable {
     }
   }
 }
+
+
+/// Stored with the Recents item (build 37).
+extension Snap {
+    /// The playback a video was last floated with.
+    var videoOptions: FloatingVideoOptions {
+        get {
+            var options = FloatingVideoOptions()
+            if let videoSpeed, FloatingVideoOptions.speeds.contains(videoSpeed) { options.speed = videoSpeed }
+            if let start = videoSectionStart, let end = videoSectionEnd, start.isFinite, end.isFinite, end > start {
+                options.section = start...end
+            }
+            return options
+        }
+        set {
+            videoSpeed = newValue.speed == 1 ? nil : newValue.speed
+            videoSectionStart = newValue.section?.lowerBound
+            videoSectionEnd = newValue.section?.upperBound
+        }
+    }
+}

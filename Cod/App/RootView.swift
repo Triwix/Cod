@@ -83,31 +83,7 @@ struct RootView: View {
             // This is distinct from selecting our Share extension: not every
             // image source offers a direct document-opening action.
             guard url.isFileURL else { return }
-            quickShareTask?.cancel()
-            quickLaunchRequestID = nil
-            quickLaunchIsNotification = false
-            suppressUnrequestedShare = true
-            documentImportTask?.cancel()
-            coordinator.prioritizeExplicitInput()
-            let inputID = coordinator.explicitInputID
-            documentImportTask = Task {
-                do {
-                    let content = try await VisualFileImport.open(url)
-                    try Task.checkCancellation()
-                    guard inputID == coordinator.explicitInputID else { return }
-                    switch content {
-                    case .image(let image): coordinator.receiveExternalImage(image)
-                    case .video(let video): coordinator.route = .init(kind: .video(video))
-                    case .pdf(let pdf): coordinator.route = .init(kind: .pdf(pdf))
-                    case .text(let text): coordinator.route = .init(kind: .text(text))
-                    }
-                } catch {
-                    guard !Task.isCancelled, inputID == coordinator.explicitInputID else { return }
-                    if let message = ImportRecovery.message(for: error) {
-                        coordinator.toast = .failure("Couldn't open file", message)
-                    }
-                }
-            }
+            openFile(url)
         }
         .onReceive(NotificationCenter.default.publisher(for: .codQuickFloatRequested)) { _ in
             scheduleQuickShare()
@@ -255,6 +231,39 @@ struct RootView: View {
         }
     }
 
+    /// Opens a file from another app or a Shortcut. `autoFloat` floats a
+    /// video straight away; `removeAfter` deletes Cod's own temporary copy.
+    private func openFile(_ url: URL, autoFloat: Bool = false, removeAfter: Bool = false) {
+        quickShareTask?.cancel()
+        quickLaunchRequestID = nil
+        quickLaunchIsNotification = false
+        suppressUnrequestedShare = true
+        documentImportTask?.cancel()
+        coordinator.prioritizeExplicitInput()
+        let inputID = coordinator.explicitInputID
+        documentImportTask = Task {
+            defer { if removeAfter { IntentFileCopy.remove(url) } }
+            do {
+                let content = try await VisualFileImport.open(url)
+                try Task.checkCancellation()
+                guard inputID == coordinator.explicitInputID else { return }
+                switch content {
+                case .image(let image):
+                    if autoFloat { coordinator.receiveFloatIntentImage(image) }
+                    else { coordinator.receiveExternalImage(image) }
+                case .video(let video): coordinator.route = .init(kind: .video(video, autoFloat: autoFloat))
+                case .pdf(let pdf): coordinator.route = .init(kind: .pdf(pdf))
+                case .text(let text): coordinator.route = .init(kind: .text(text))
+                }
+            } catch {
+                guard !Task.isCancelled, inputID == coordinator.explicitInputID else { return }
+                if let message = ImportRecovery.message(for: error) {
+                    coordinator.toast = .failure("Couldn't open file", message)
+                }
+            }
+        }
+    }
+
     private func receiveReference() {
         documentImportTask?.cancel()
         guard let input = inbox.pendingReference else { return }
@@ -279,6 +288,11 @@ struct RootView: View {
                 coordinator.floatSavedReference(id)
             case .link(let url):
                 coordinator.openWebVideo(url)
+            case .file(let url, let autoFloat):
+                openFile(url, autoFloat: autoFloat, removeAfter: true)
+                return
+            case .tool(let configuration):
+                coordinator.floatRecent(configuration)
             case .animated(let data):
                 guard coordinator.unlocks(.video) else { return }
                 Task {

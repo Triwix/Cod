@@ -51,6 +51,33 @@ final class PDFReference: Identifiable {
       name: url.deletingPathExtension().lastPathComponent)
   }
 
+  /// The PDF's text, page by page, for a teleprompter script. Empty for
+  /// scans, which have pictures of text rather than text.
+  var script: String {
+    let pages = (0..<pageCount).compactMap { document.page(at: $0)?.string }
+    return Self.script(fromPages: pages)
+  }
+
+  /// Joins page text into paragraphs: line breaks inside a paragraph (from
+  /// the page's layout) become spaces, and blank lines stay.
+  static func script(fromPages pages: [String], limit: Int = 20_000) -> String {
+    let text = pages.map { page in
+      page.replacingOccurrences(of: "\r\n", with: "\n")
+        .components(separatedBy: "\n\n")
+        .map { paragraph in
+          paragraph.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        }
+        .filter { !$0.isEmpty }
+        .joined(separator: "\n\n")
+    }
+    .filter { !$0.isEmpty }
+    .joined(separator: "\n\n")
+    return String(text.prefix(limit)).trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
   func image(pageIndex: Int, maximumEdge: CGFloat = 1_600) throws -> UIImage {
     guard pageIndex >= 0, pageIndex < pageCount,
       let page = document.page(at: pageIndex), let cgPage = page.pageRef

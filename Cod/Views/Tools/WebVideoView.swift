@@ -10,6 +10,7 @@ struct WebVideoView: View {
 
   @Environment(\.dismiss) private var dismiss
   @StateObject private var model = WebVideoModel()
+  @ObservedObject private var links = RecentLinks.shared
   @State private var address = ""
   @FocusState private var editingAddress: Bool
 
@@ -56,8 +57,33 @@ struct WebVideoView: View {
             Image(systemName: "play.rectangle.on.rectangle").font(.largeTitle).foregroundStyle(.secondary)
             Text("Paste a link to a page with a video, such as YouTube or Vimeo. Start the video, then tap Float.")
               .multilineTextAlignment(.center).foregroundStyle(.secondary)
+            if !links.items.isEmpty {
+              VStack(alignment: .leading, spacing: 0) {
+                Text("Recent").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                  .padding(.bottom, 6)
+                ForEach(links.items.prefix(5)) { link in
+                  Button {
+                    address = link.url.absoluteString
+                    editingAddress = false
+                    model.load(link.url)
+                  } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                      Text(link.displayTitle).lineLimit(1)
+                      if let host = link.host { Text(host).font(.footnote).foregroundStyle(.secondary) }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                  }
+                  .buttonStyle(.plain)
+                  .accessibilityIdentifier("web-recent-link")
+                }
+              }
+              .padding(.top, 16)
+            }
           }
           .padding(32)
+          .frame(maxHeight: .infinity, alignment: .top)
+          .background(Color(.systemBackground))
           .accessibilityIdentifier("web-empty")
         }
       }
@@ -119,7 +145,12 @@ final class WebVideoModel: NSObject, ObservableObject, WKNavigationDelegate {
     webView.navigationDelegate = self
     observations = [
       webView.observe(\.url) { [weak self] view, _ in Task { @MainActor in self?.url = view.url ?? self?.url } },
-      webView.observe(\.title) { [weak self] view, _ in Task { @MainActor in self?.title = view.title ?? "" } },
+      webView.observe(\.title) { [weak self] view, _ in
+        Task { @MainActor in
+          self?.title = view.title ?? ""
+          if let url = view.url, let title = view.title { RecentLinks.shared.setTitle(title, for: url) }
+        }
+      },
       webView.observe(\.canGoBack) { [weak self] view, _ in Task { @MainActor in self?.canGoBack = view.canGoBack } },
       webView.observe(\.canGoForward) { [weak self] view, _ in
         Task { @MainActor in self?.canGoForward = view.canGoForward }
@@ -135,6 +166,7 @@ final class WebVideoModel: NSObject, ObservableObject, WKNavigationDelegate {
   func load(_ url: URL) {
     error = nil
     self.url = url
+    RecentLinks.shared.record(url)
     webView.load(URLRequest(url: url))
   }
 
@@ -142,6 +174,8 @@ final class WebVideoModel: NSObject, ObservableObject, WKNavigationDelegate {
   /// as a user action, which video playback and Picture in Picture require
   /// (checked in the simulator: the video starts; PiP itself needs a phone).
   func floatLargestVideo() {
+    // The page the video is on now, which may not be the one first opened.
+    if let current = webView.url { RecentLinks.shared.record(current, title: webView.title ?? "") }
     let script = """
       (async () => {
         const videos = [...document.querySelectorAll('video')];

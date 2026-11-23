@@ -100,7 +100,9 @@ for bundle_path in "$app_path" "$extension_path" "$app_path/PlugIns/CodControls.
         alarm_link=$(/usr/bin/awk '
             $1 == "cmd" { kind = $2 }
             $1 == "name" && $2 ~ /\/AlarmKit.framework\// { print kind }
-        ' "$scratch_directory/load-commands")
+        ' "$scratch_directory/load-commands" | /usr/bin/sort -u)
+        # A universal binary lists each slice's load commands; every slice
+        # must weak-link AlarmKit, so one kind must remain after sort -u.
         [[ -z "$alarm_link" || "$alarm_link" == LC_LOAD_WEAK_DYLIB ]] || {
             print -u2 "AlarmKit must be weak-linked for older iOS versions: $bundle_id"
             exit 1

@@ -8,6 +8,7 @@ struct RecentsView: View {
     @EnvironmentObject private var settings: AppSettings
     @StateObject private var savedReferences = SavedReferenceStore.shared
     @ObservedObject private var tools = RecentFloats.shared
+    @ObservedObject private var links = RecentLinks.shared
 
     @State private var query = ""
     @State private var starredOnly = false
@@ -107,9 +108,10 @@ struct RecentsView: View {
                 Button("Clear Recents, Keep Starred", role: .destructive) {
                     store.clearHistory()
                     tools.clearUnstarred()
+                    links.clearUnstarred()
                 }
                 Button("Delete Everything, Including Starred", role: .destructive) {
-                    do { try SavedReferenceStore.shared.clear(); store.clear(); tools.clear() }
+                    do { try SavedReferenceStore.shared.clear(); store.clear(); tools.clear(); links.clear() }
                     catch { coordinator.toast = .failure("Couldn't clear saved cards", error.localizedDescription) }
                 }
             } message: {
@@ -123,11 +125,12 @@ struct RecentsView: View {
         }
     }
 
-    private var hasAnything: Bool { !store.snaps.isEmpty || !tools.items.isEmpty }
+    private var hasAnything: Bool { !store.snaps.isEmpty || !tools.items.isEmpty || !links.items.isEmpty }
 
     /// Images, videos and tool setups in one list, most recently used first.
     private var entries: [RecentEntry] {
         let all = store.snaps.map(RecentEntry.snap) + tools.items.map(RecentEntry.tool)
+            + links.items.map(RecentEntry.link)
         return all
             .filter { !starredOnly || $0.isStarred }
             .filter { query.isEmpty || $0.matches(query) }
@@ -139,6 +142,7 @@ struct RecentsView: View {
             switch entry {
             case let .snap(snap): snapRow(snap)
             case let .tool(item): toolRow(item)
+            case let .link(item): linkRow(item)
             }
         }
     }
@@ -208,6 +212,40 @@ struct RecentsView: View {
         .swipeActions { deleteButton { tools.remove(item) } }
     }
 
+    private func linkRow(_ item: RecentLink) -> some View {
+        RecentRow(
+            title: item.displayTitle,
+            detail: [item.host ?? "", item.openedAt.formatted(.relative(presentation: .named))]
+                .filter { !$0.isEmpty }.joined(separator: " · "),
+            floatLabel: "Open web video \(item.displayTitle)",
+            floatIdentifier: "recents-link",
+            isStarred: item.isStarred,
+            starIdentifier: "star-\(item.id)",
+            onStar: { links.toggleStar(item.id) },
+            onFloat: { coordinator.openWebVideo(item.url) }
+        ) {
+            Image(systemName: "play.rectangle.on.rectangle")
+                .font(.title3.weight(.medium)).foregroundStyle(Color.codActionBackground)
+                .frame(width: 52, height: 52)
+                .background(Color.codActionBackground.opacity(0.12),
+                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .disabled(coordinator.isWorking)
+        .contextMenu {
+            Button("Open", systemImage: "play.rectangle.on.rectangle") { coordinator.openWebVideo(item.url) }
+            Button("Copy Link", systemImage: "link") {
+                UIPasteboard.general.url = item.url
+                coordinator.toast = .success("Link copied")
+            }
+            Button(item.isStarred ? "Unstar" : "Star", systemImage: item.isStarred ? "star.slash" : "star") {
+                links.toggleStar(item.id)
+            }
+            Divider()
+            Button("Remove from Recents", systemImage: "trash", role: .destructive) { links.remove(item) }
+        }
+        .swipeActions { deleteButton { links.remove(item) } }
+    }
+
     private func deleteButton(_ action: @escaping () -> Void) -> some View {
         Button(role: .destructive, action: action) { Label("Remove", systemImage: "trash") }
     }
@@ -261,11 +299,13 @@ struct RecentsView: View {
 enum RecentEntry: Identifiable {
     case snap(Snap)
     case tool(RecentFloat)
+    case link(RecentLink)
 
     var id: String {
         switch self {
         case let .snap(snap): return "snap-\(snap.id)"
         case let .tool(item): return "tool-\(item.id)"
+        case let .link(item): return "link-\(item.id)"
         }
     }
 
@@ -273,6 +313,7 @@ enum RecentEntry: Identifiable {
         switch self {
         case let .snap(snap): return snap.usedAt
         case let .tool(item): return item.floatedAt
+        case let .link(item): return item.openedAt
         }
     }
 
@@ -280,6 +321,7 @@ enum RecentEntry: Identifiable {
         switch self {
         case let .snap(snap): return snap.isFavorite
         case let .tool(item): return item.isStarred
+        case let .link(item): return item.isStarred
         }
     }
 
@@ -293,6 +335,9 @@ enum RecentEntry: Identifiable {
             return item.title.localizedCaseInsensitiveContains(query)
                 || item.detail.localizedCaseInsensitiveContains(query)
                 || item.configuration.text.localizedCaseInsensitiveContains(query)
+        case let .link(item):
+            return item.displayTitle.localizedCaseInsensitiveContains(query)
+                || item.url.absoluteString.localizedCaseInsensitiveContains(query)
         }
     }
 }

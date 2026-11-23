@@ -48,9 +48,9 @@ struct RouteView: View {
             NavigationStack { SavedReferenceEditor(reference: reference) }
         case let .web(url):
             NavigationStack { WebVideoView(initialURL: url) }
-        case let .text(text):
+        case let .text(text, teleprompter):
             NavigationStack {
-                FloatingTextView(initialText: text)
+                FloatingTextView(initialText: text, teleprompter: teleprompter)
                     .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
             }
 
@@ -102,16 +102,38 @@ struct BarcodeResultsView: View {
 struct TranslateResultView: View {
     let text: String
     @State private var showTranslation = false
+    /// Set when the system translator's Replace with Translation is chosen.
+    @State private var translated: String?
+    @EnvironmentObject private var coordinator: CaptureCoordinator
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text(text)
+                    Text(translated ?? text)
                         .font(.callout)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("translate-text")
+
+                    Button {
+                        coordinator.route = .init(kind: .text(translated ?? text))
+                    } label: {
+                        Label(translated == nil ? "Float as Text Card" : "Float Translation",
+                              systemImage: "pip.enter")
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                    }
+                    .buttonStyle(CodActionStyle())
+                    .accessibilityIdentifier("translate-float")
+
+                    if systemTranslationAvailable {
+                        Text(translated == nil
+                             ? "Tap Translate, then Replace with Translation to float the translated text."
+                             : "Showing the translation. Tap Translate again to change language.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
 
                     if !systemTranslationAvailable {
                         Text("Select the text above and choose Translate from the menu to use the system translator.")
@@ -132,7 +154,7 @@ struct TranslateResultView: View {
                     }
                 }
             }
-            .modifier(SystemTranslationModifier(isPresented: $showTranslation, text: text))
+            .modifier(SystemTranslationModifier(isPresented: $showTranslation, text: text) { translated = $0 })
         }
         .presentationDetents([.medium, .large])
     }
@@ -147,11 +169,12 @@ struct TranslateResultView: View {
 private struct SystemTranslationModifier: ViewModifier {
     @Binding var isPresented: Bool
     let text: String
+    var replace: (String) -> Void
 
     func body(content: Content) -> some View {
         #if canImport(Translation)
         if #available(iOS 17.4, *) {
-            content.translationPresentation(isPresented: $isPresented, text: text)
+            content.translationPresentation(isPresented: $isPresented, text: text, replacementAction: replace)
         } else {
             content
         }

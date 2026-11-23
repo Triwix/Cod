@@ -19,6 +19,17 @@ struct FloatingVideoView: View {
   @State private var usesSection = false
   @State private var sectionStart: Double = 0
   @State private var sectionEnd: Double = 0
+  init(reference: VideoReference, autoFloat: Bool = false) {
+    self.reference = reference
+    self.autoFloat = autoFloat
+    // Reopened from Recents: start from the speed and section it last used.
+    let saved = reference.savedOptions
+    _speed = State(initialValue: saved.speed)
+    _usesSection = State(initialValue: saved.section != nil)
+    _sectionStart = State(initialValue: saved.section?.lowerBound ?? 0)
+    _sectionEnd = State(initialValue: saved.section?.upperBound ?? 0)
+  }
+
   private var activeReference: VideoReference { cropped ?? reference }
   private var duration: Double { max(0, activeReference.duration) }
   private var options: FloatingVideoOptions {
