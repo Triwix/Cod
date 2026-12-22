@@ -35,7 +35,11 @@ struct FloatingColors: Equatable, Codable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         func color(_ key: CodingKeys) throws -> UIColor {
             let rgba = try values.decode([Double].self, forKey: key)
-            guard rgba.count == 4, rgba.allSatisfy({ $0.isFinite && (0...1).contains($0) }) else {
+            // Colors outside sRGB, such as a Display P3 red from the picker, have
+            // components a little below 0 or above 1. Builds up to 37 saved
+            // those but refused to read them back.
+            guard rgba.count == 4, rgba.allSatisfy(\.isFinite),
+                  rgba.prefix(3).allSatisfy({ Self.componentRange.contains($0) }), (0...1).contains(rgba[3]) else {
                 throw DecodingError.dataCorruptedError(forKey: key, in: values, debugDescription: "Invalid color")
             }
             return UIColor(red: rgba[0], green: rgba[1], blue: rgba[2], alpha: rgba[3])
@@ -44,13 +48,32 @@ struct FloatingColors: Equatable, Codable {
     }
     func encode(to encoder: Encoder) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
-        func rgba(_ color: UIColor) -> [Double] {
-            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-            color.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)).getRed(&r, green: &g, blue: &b, alpha: &a)
-            return [r, g, b, a].map(Double.init)
+        try values.encode(Self.components(background, fallback: .white), forKey: .background)
+        try values.encode(Self.components(foreground, fallback: .black), forKey: .foreground)
+    }
+
+    /// Extended sRGB: 0...1 is sRGB, and wide-gamut colors sit just outside it.
+    private static let componentRange = -4.0...4.0
+
+    /// Only writes what `init(from:)` accepts, so a color can never make a
+    /// saved list unreadable.
+    private static func components(_ color: UIColor, fallback: UIColor) -> [Double] {
+        let resolved = color.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        if !resolved.getRed(&r, green: &g, blue: &b, alpha: &a) {
+            guard let space = CGColorSpace(name: CGColorSpace.extendedSRGB),
+                  let converted = resolved.cgColor.converted(to: space, intent: .defaultIntent, options: nil),
+                  let parts = converted.components, parts.count == 4 else {
+                fallback.getRed(&r, green: &g, blue: &b, alpha: &a)
+                return [r, g, b, a].map(Double.init)
+            }
+            (r, g, b, a) = (parts[0], parts[1], parts[2], parts[3])
         }
-        try values.encode(rgba(background), forKey: .background)
-        try values.encode(rgba(foreground), forKey: .foreground)
+        let rgb = [r, g, b].map { value -> Double in
+            let value = Double(value)
+            return value.isFinite ? min(componentRange.upperBound, max(componentRange.lowerBound, value)) : 0
+        }
+        return rgb + [Double(a).isFinite ? min(1, max(0, Double(a))) : 1]
     }
 }
 

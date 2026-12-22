@@ -315,6 +315,17 @@ final class FloatingToolsUITests: XCTestCase {
         openLibrary()
         if cod.buttons["enable-history"].exists { cod.buttons["enable-history"].tap() }
         cod.segmentedControls["library-filter"].buttons["All"].tap()
+        // A floated video is saved even where Picture in Picture is
+        // unavailable, so this doesn't rely on history left by other tests.
+        let lab = XCUIApplication()
+        lab.launch()
+        lab.buttons["Open Test Video In"].tap()
+        selectCod(in: lab)
+        let video = cod.buttons["float-video"]
+        XCTAssertTrue(video.waitForExistence(timeout: 10), cod.debugDescription)
+        video.tap()
+        sleep(2) // Saving copies the video first.
+        cod.launch()
         openTextEditor(prompter: false)
         let float = cod.buttons["float-text"]
         reveal(float); float.tap()
@@ -338,6 +349,13 @@ final class FloatingToolsUITests: XCTestCase {
         let entry = cod.buttons["tool-countdown"]
         reveal(entry)
         entry.tap()
+        // The last-used length may be a few seconds, and an alarm that rings
+        // during this test covers the Back button.
+        let minutes = cod.pickers["timer-minutes"].pickerWheels.firstMatch
+        reveal(minutes)
+        cod.pickers["timer-hours"].pickerWheels.firstMatch.adjust(toPickerWheelValue: "0")
+        minutes.adjust(toPickerWheelValue: "45")
+        cod.pickers["timer-seconds"].pickerWheels.firstMatch.adjust(toPickerWheelValue: "0")
         let alarm = cod.switches["timer-alarm-enabled"]
         reveal(alarm)
         if alarm.value as? String != "1" { alarm.coordinate(withNormalizedOffset: .init(dx: 0.93, dy: 0.5)).tap() }
@@ -351,10 +369,15 @@ final class FloatingToolsUITests: XCTestCase {
             permission.buttons["Allow"].tap()
         }
         let scheduled = cod.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Alarm: '")).firstMatch
-        for _ in 0..<6 where !scheduled.exists { cod.swipeUp() }
+        // Drag along the edge: a swipe across the wheels would change the timer.
+        for _ in 0..<8 where !scheduled.exists { dragListEdgeUp() }
         XCTAssertTrue(scheduled.waitForExistence(timeout: 8), cod.debugDescription)
         capture("Timer alarm - system schedule confirmed")
-        cod.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertFalse(system.staticTexts["Timer finished"].exists, "No alarm may cover the Back button")
+        let back = cod.navigationBars["Timer"].buttons.element(boundBy: 0)
+        XCTAssertTrue(back.waitForExistence(timeout: 5), cod.debugDescription)
+        back.tap()
+        XCTAssertTrue(cod.navigationBars["Cod"].waitForExistence(timeout: 8), cod.debugDescription)
         let cancel = cod.buttons["cancel-timer-alarm"]
         // Navigation restores the Float list near the selected Timer row.
         // Alarm rows are ABOVE that position, not farther down the list.
@@ -364,6 +387,13 @@ final class FloatingToolsUITests: XCTestCase {
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: cancel)
         waitForExpectations(timeout: 8)
         capture("Timer alarm - cancelled from unified Float list")
+    }
+
+    private func dragListEdgeUp() {
+        let list = cod.collectionViews.firstMatch
+        list.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.8)).press(
+            forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.4)),
+            withVelocity: .slow, thenHoldForDuration: 0.2)
     }
 
     func testTimerAlarmFiresAfterCodIsClosed() {
@@ -708,7 +738,7 @@ final class FloatingToolsUITests: XCTestCase {
         let limit = cod.buttons["history-limit"]
         reveal(limit); limit.tap()
         cod.buttons["Off"].tap()
-        let remove = cod.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove ' AND label ENDSWITH ' Images'")).firstMatch
+        let remove = cod.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove ' AND label ENDSWITH ' Items'")).firstMatch
         if remove.waitForExistence(timeout: 2) { remove.tap() }
         let library = cod.tabBars.buttons["Recents"]
         for _ in 0..<3 where !library.isSelected {
@@ -1133,15 +1163,33 @@ final class FloatingToolsUITests: XCTestCase {
         capture("Scrolling PDF finite playback controls")
     }
 
+    private func seedGIF() {
+        let lab = XCUIApplication()
+        lab.launchArguments = ["--seed-gif"]
+        lab.launch()
+        defer { lab.terminate() }
+        let saved = lab.staticTexts["Test GIF saved"]
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        if !saved.waitForExistence(timeout: 3) {
+            let allow = system.alerts.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Allow'")).firstMatch
+            if allow.waitForExistence(timeout: 5) { allow.tap() }
+        }
+        XCTAssertTrue(saved.waitForExistence(timeout: 10), lab.debugDescription)
+    }
+
     func testGIFPhotosPickerPreservesMotionAndHandlesPiPAvailability() {
-        // Seeded with the harness's red/blue GIF via simctl addmedia. This tests
-        // the real Photos route; Open In may offer the Share extension instead.
+        // The Launch Lab adds its red/blue GIF first, so it's the newest item.
+        // This tests the real Photos route; Open In may offer the Share
+        // extension instead.
+        seedGIF()
+        cod.activate()
         cod.buttons["choose-photo"].tap()
         let chooser = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow.photospicker")
         let predicate = NSPredicate(format: "label BEGINSWITH 'Photo,' OR label BEGINSWITH 'Animated' OR label BEGINSWITH 'GIF'")
         let candidates = [cod, chooser]
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in candidates.contains { $0.images.matching(predicate).firstMatch.exists } }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed, cod.debugDescription + chooser.debugDescription)
+        // The picker is slow the first time it opens on a new simulator.
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 25), .completed, cod.debugDescription + chooser.debugDescription)
         let asset = candidates.first(where: { $0.images.matching(predicate).firstMatch.exists })?.images.matching(predicate).firstMatch
         XCTAssertNotNil(asset); asset?.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)).tap()
         let float = cod.buttons["float-video"]

@@ -333,7 +333,9 @@ struct SelectionView: View {
 
     private func finishMagnification(container: CGSize) {
         pinchStart = nil
-        pan = boundedPan(in: container)
+        // At the smallest zoom there's nothing to move, and Move's own button
+        // is disabled, so leave that mode as the zoom buttons do.
+        if zoom <= 1 { resetZoom() } else { pan = boundedPan(in: container) }
     }
 
     private func dragGesture(_ g: SelectionGeometry, container: CGSize) -> some Gesture {

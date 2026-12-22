@@ -170,15 +170,20 @@ struct FloatingToolConfiguration: Codable, Equatable {
     set { storedSystemMetrics = SystemMetric.allCases.filter(newValue.contains) }
   }
 
-  static var defaultEventDate: Date {
-    // Tomorrow at 9:00, which stays put while someone edits it today.
-    let calendar = Calendar.autoupdatingCurrent
-    let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: Date())) ?? Date()
+  /// Tomorrow at 9:00.
+  static func defaultEventDate(after now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) -> Date {
+    let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
     return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) ?? tomorrow
   }
   var eventDate: Date {
-    get { storedEventDate ?? Self.defaultEventDate }
+    get { storedEventDate ?? Self.defaultEventDate() }
     set { storedEventDate = newValue }
+  }
+  var needsEventDate: Bool { kind == .event && storedEventDate == nil }
+  /// Settles the suggested date once. Worked out on every read, it would move
+  /// to the next day each midnight.
+  mutating func fixEventDate(now: Date = Date()) {
+    if needsEventDate { storedEventDate = Self.defaultEventDate(after: now) }
   }
   var eventTitle: String {
     get { storedEventTitle ?? "" }
@@ -353,7 +358,8 @@ struct FloatingToolConfiguration: Codable, Equatable {
       let reading = metrics ?? SystemMetricsSampler.shared.latest
       let unit = usesMetricSpeed ? "km/h" : "mph"
       let value = reading.speedText(metric: usesMetricSpeed).replacingOccurrences(of: " \(unit)", with: "")
-      return .init(title: "Speed", value: value, detail: reading.speed == nil ? "Waiting for location" : unit)
+      return .init(title: "Speed", value: value, detail: reading.speed != nil ? unit
+        : reading.isLocationDenied ? "Location is off for Cod" : "Waiting for location")
     case .slideshow:
       let index = Slideshow.index(elapsed: elapsed, interval: slideInterval, count: slideNames.count)
       return .init(
@@ -530,6 +536,8 @@ final class FloatingToolSession: ObservableObject, Identifiable {
     now: @escaping () -> Date = Date.init,
     uptime: @escaping () -> TimeInterval = FloatingElapsedClock.now
   ) {
+    var configuration = configuration
+    configuration.fixEventDate(now: now())
     self.configuration = configuration
     self.document = document
     self.alarmScheduler = alarmScheduler ?? FloatingTimerAlarms.shared
@@ -669,11 +677,14 @@ final class FloatingToolSession: ObservableObject, Identifiable {
     let previous = alarmTask
     let remaining = max(0, configuration.duration - elapsed)
     isUpdatingAlarm = true
-    alarmTask = Task { @MainActor [weak self] in
+    // The task keeps the session until this one update finishes. Closing the
+    // window can drop the last other reference, and the alarm must still be
+    // cancelled.
+    alarmTask = Task { @MainActor in
       // Serialize async schedule/cancel calls. A late schedule must never
       // undo a newer pause, restart, or cancellation.
       await previous?.value
-      guard let self, revision == self.alarmRevision else { return }
+      guard revision == self.alarmRevision else { return }
       do {
         let date: Date?
         if playing {

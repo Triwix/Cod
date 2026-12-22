@@ -5,8 +5,14 @@ struct TextReferenceDraft: Equatable {
   var configuration: FloatingToolConfiguration
   var teleprompterEnabled: Bool
 
-  init(text: String = "", saved: SavedReference? = nil, teleprompter: Bool = false) {
-    if let tool = saved?.tool, tool.kind == .teleprompter {
+  init(
+    text: String = "", saved: SavedReference? = nil, teleprompter: Bool = false,
+    recent: FloatingToolConfiguration? = nil
+  ) {
+    if let recent, recent.kind == .teleprompter {
+      configuration = recent
+      teleprompterEnabled = true
+    } else if let tool = saved?.tool, tool.kind == .teleprompter {
       configuration = tool
       if tool.usesSampleText { configuration.text = "" }
       teleprompterEnabled = true

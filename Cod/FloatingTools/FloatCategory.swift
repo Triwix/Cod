@@ -95,17 +95,21 @@ final class RecentFloats: ObservableObject {
   /// Unstarred entries kept; starred ones stay until removed.
   static let limit = 30
   private static let key = "cod.home.recentFloats"
-  private let defaults: UserDefaults
+  private var saved: SavedDefaultsList<RecentFloat>
   @Published private(set) var items: [RecentFloat]
+  /// Changes when recents are cleared, so a save that started earlier can't
+  /// bring an item back.
+  private(set) var clearCount = 0
+  /// False while a saved row couldn't be read. Its images must be kept.
+  var isComplete: Bool { saved.isComplete }
 
   init(defaults: UserDefaults = .standard) {
-    self.defaults = defaults
-    let saved = defaults.data(forKey: Self.key)
-      .flatMap { try? JSONDecoder().decode([RecentFloat].self, from: $0) } ?? []
+    saved = SavedDefaultsList(defaults: defaults, key: Self.key)
     // Lists saved before build 36 could hold the same setup twice, once per
     // light/dark mode. Keep the newest, and its star if either had one.
     var merged: [RecentFloat] = []
-    for var item in saved {
+    let hadUndatedEvents = saved.loaded.contains { $0.configuration.needsEventDate }
+    for var item in saved.loaded {
       item.configuration = Self.normalized(item.configuration)
       if let index = merged.firstIndex(where: { $0.configuration == item.configuration }) {
         if item.isStarred { merged[index].starred = true }
@@ -114,6 +118,8 @@ final class RecentFloats: ObservableObject {
       }
     }
     items = merged
+    // Keep the date an older build only worked out on the fly.
+    if hadUndatedEvents { persist() }
   }
 
   /// What makes two setups the same. Light/dark mode is applied when a setup
@@ -122,6 +128,7 @@ final class RecentFloats: ObservableObject {
     var stored = configuration
     stored.usesSampleText = false
     stored.interfaceStyle = .unspecified
+    stored.fixEventDate()
     return stored
   }
 
@@ -159,11 +166,15 @@ final class RecentFloats: ObservableObject {
   /// Keeps starred setups.
   func clearUnstarred() {
     items.removeAll { !$0.isStarred }
+    saved.forgetUnreadable(keepingStarred: true)
+    clearCount += 1
     persist()
   }
 
   func clear() {
     items.removeAll()
+    saved.forgetUnreadable(keepingStarred: false)
+    clearCount += 1
     persist()
   }
 
@@ -177,6 +188,6 @@ final class RecentFloats: ObservableObject {
   }
 
   private func persist() {
-    defaults.set(try? JSONEncoder().encode(items), forKey: Self.key)
+    saved.save(items)
   }
 }

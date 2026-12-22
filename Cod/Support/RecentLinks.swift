@@ -23,19 +23,25 @@ final class RecentLinks: ObservableObject {
   /// Unstarred links kept; starred ones stay until removed.
   static let limit = 20
   private static let key = "cod.recents.webLinks"
-  private let defaults: UserDefaults
+  private var saved: SavedDefaultsList<RecentLink>
   @Published private(set) var items: [RecentLink]
+  private let isHistoryOff: () -> Bool
 
-  init(defaults: UserDefaults = .standard) {
-    self.defaults = defaults
-    items = defaults.data(forKey: Self.key)
-      .flatMap { try? JSONDecoder().decode([RecentLink].self, from: $0) } ?? []
+  init(defaults: UserDefaults = .standard, isHistoryOff: @escaping () -> Bool = { AppSettings.shared.historyLimit == .off }) {
+    self.isHistoryOff = isHistoryOff
+    saved = SavedDefaultsList(defaults: defaults, key: Self.key)
+    items = saved.loaded
+    // Earlier builds kept adding links while History was Off.
+    if isHistoryOff(), items.contains(where: { !$0.isStarred }) { clearUnstarred() }
   }
 
   /// Opening a page again moves it to the front and keeps its star and title.
   func record(_ url: URL, title: String = "") {
     guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else { return }
     let existing = items.first { $0.url == url }
+    // With History Off only starred links are kept, and opening one still
+    // moves it to the front.
+    guard !isHistoryOff() || existing?.isStarred == true else { return }
     items.removeAll { $0.url == url }
     let name = title.isEmpty ? existing?.title ?? "" : title
     items.insert(RecentLink(url: url, title: name, starred: existing?.starred), at: 0)
@@ -67,11 +73,13 @@ final class RecentLinks: ObservableObject {
 
   func clearUnstarred() {
     items.removeAll { !$0.isStarred }
+    saved.forgetUnreadable(keepingStarred: true)
     persist()
   }
 
   func clear() {
     items.removeAll()
+    saved.forgetUnreadable(keepingStarred: false)
     persist()
   }
 
@@ -85,6 +93,6 @@ final class RecentLinks: ObservableObject {
   }
 
   private func persist() {
-    defaults.set(try? JSONEncoder().encode(items), forKey: Self.key)
+    saved.save(items)
   }
 }

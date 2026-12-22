@@ -9,6 +9,12 @@ final class SubmissionScreenshotTests: XCTestCase {
         #if !targetEnvironment(simulator)
         throw XCTSkip("Screenshot drafts use disposable simulator text only")
         #endif
+        // The App Store's 13-inch iPad size, in pixels. Other simulators can't
+        // produce it.
+        let screen = XCUIScreen.main.screenshot().image.cgImage
+        try XCTSkipUnless(
+            screen.map { min($0.width, $0.height) == 2064 && max($0.width, $0.height) == 2752 } ?? false,
+            "Run this on a 13-inch iPad simulator to capture App Store screenshots.")
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         cod.terminate()
@@ -51,12 +57,20 @@ final class SubmissionScreenshotTests: XCTestCase {
     }
 
     private func reveal(_ element: XCUIElement) {
-        for _ in 0..<12 where !element.isHittable { cod.swipeUp() }
+        // Short drags: a fast swipe can jump past a row in the smaller window
+        // iPhone apps get on iPad.
+        let list = cod.collectionViews.firstMatch
+        for _ in 0..<12 where !(element.exists && element.isHittable) {
+            list.coordinate(withNormalizedOffset: .init(dx: 0.02, dy: 0.75)).press(
+                forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: .init(dx: 0.02, dy: 0.45)),
+                withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
         XCTAssertTrue(element.isHittable)
     }
 
     private func capture(_ name: String) throws {
-        let screenshot = cod.screenshot()
+        // The whole screen: an iPhone app's own window is smaller on iPad.
+        let screenshot = XCUIScreen.main.screenshot()
         let image = try XCTUnwrap(screenshot.image.cgImage)
         XCTAssertEqual(image.width, 2064)
         XCTAssertEqual(image.height, 2752)

@@ -27,9 +27,18 @@ struct FloatingToolEditor: View {
   @State private var errorMessage: String?
   @State private var isStarting = false
   @State private var loadedDraft = false
+  @State private var locationIsOff = false
+  @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.openURL) private var openURL
 
-  init(kind: FloatingToolKind) { _configuration = State(initialValue: .init(kind: kind)) }
+  init(kind: FloatingToolKind) {
+    var configuration = FloatingToolConfiguration(kind: kind)
+    configuration.fixEventDate()
+    _configuration = State(initialValue: configuration)
+  }
   init(configuration: FloatingToolConfiguration, savedReference: SavedReference? = nil, originalImage: UIImage? = nil) {
+    var configuration = configuration
+    configuration.fixEventDate()
     _configuration = State(initialValue: configuration)
     self.savedReference = savedReference; self.originalImage = originalImage
     restoresConfiguration = true
@@ -283,6 +292,15 @@ struct FloatingToolEditor: View {
           NavigationLink("Playback controls") { FloatingToolSessionView(session: session) }
         }
       }
+      if configuration.kind == .speedometer, locationIsOff {
+        Section {
+          Text("Location is off for Cod, so there's no speed to show.")
+          Button("Open Settings") {
+            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+          }
+        }
+        .accessibilityIdentifier("speed-location-off")
+      }
       Section {
         Text(helpText)
       }
@@ -290,10 +308,15 @@ struct FloatingToolEditor: View {
     .task(id: systemSamplingKey) {
       // Live readings for the preview while a System Monitor is being set up.
       guard configuration.kind.samplesSystem else { return }
-      let speed = configuration.kind == .speedometer
-      SystemMetricsSampler.shared.start(includeSpeed: speed)
-      defer { SystemMetricsSampler.shared.stop(includeSpeed: speed) }
-      try? await Task.sleep(for: .seconds(86_400))
+      // It ends when Cod goes to the background; a floating window keeps its own.
+      guard scenePhase != .background else { return }
+      let sampler = SystemMetricsSampler.shared
+      let use = sampler.begin(.init(configuration, isFloating: false))
+      defer { sampler.end(use) }
+      while !Task.isCancelled {
+        locationIsOff = sampler.latest.isLocationDenied
+        try? await Task.sleep(for: .seconds(1))
+      }
     }
     .navigationTitle(configuration.kind.title)
     .navigationBarTitleDisplayMode(.inline)
@@ -373,7 +396,10 @@ struct FloatingToolEditor: View {
   }
 
   private var systemSamplingKey: String {
-    configuration.kind.samplesSystem ? configuration.kind.rawValue : "none"
+    guard configuration.kind.samplesSystem else { return "none" }
+    let metrics = configuration.kind == .system ? configuration.systemMetrics.map(\.rawValue) : []
+    return ([configuration.kind.rawValue, scenePhase == .background ? "background" : "foreground"] + metrics)
+      .joined(separator: " ")
   }
 
   private func metricBinding(_ metric: SystemMetric) -> Binding<Bool> {

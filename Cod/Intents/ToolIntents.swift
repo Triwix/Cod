@@ -111,19 +111,61 @@ enum IntentFileCopy {
     FileManager.default.temporaryDirectory.appendingPathComponent("Cod Shortcut Files", isDirectory: true)
   }
 
-  static func store(_ file: IntentFile) throws -> URL {
+  enum Kind {
+    case video, document
+
+    var maximumBytes: Int {
+      self == .video ? VideoReference.maximumBytes : DocumentImport.maximumBytes
+    }
+    var tooLarge: Error { self == .video ? VideoImportError.tooLarge : DocumentImport.ImportError.tooLarge }
+
+    func accepts(_ type: UTType) -> Bool {
+      switch self {
+      case .video: return type.conforms(to: .movie)
+      case .document: return type.conforms(to: .pdf) || DocumentImport.isOffice(type) || DocumentImport.isText(type)
+      }
+    }
+  }
+
+  /// Checks the type and size before copying, and copies off the main thread.
+  static func store(_ file: IntentFile, kind: Kind) async throws -> URL {
+    let name = file.filename.isEmpty ? "File" : (file.filename as NSString).lastPathComponent
+    // A file with no type at all is checked when it opens.
+    let types = [file.type, UTType(filenameExtension: (name as NSString).pathExtension)].compactMap { $0 }
+    guard types.isEmpty || types.contains(where: kind.accepts) else { throw VisualFileImport.ImportError.unsupported }
+    let source = file.fileURL
+    let data = source == nil ? file.data : nil
+    return try await Task.detached(priority: .userInitiated) {
+      try store(source: source, data: data, name: name, maximumBytes: kind.maximumBytes, tooLarge: kind.tooLarge)
+    }.value
+  }
+
+  /// Stops before loading a file Cod would refuse anyway.
+  static func checkSize(of file: IntentFile, kind: Kind) throws {
+    guard let source = file.fileURL else { return }
+    let accessing = source.startAccessingSecurityScopedResource()
+    defer { if accessing { source.stopAccessingSecurityScopedResource() } }
+    let size = (try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+    guard size <= kind.maximumBytes else { throw kind.tooLarge }
+  }
+
+  static func store(source: URL?, data: Data?, name: String, maximumBytes: Int, tooLarge: Error) throws -> URL {
+    let accessing = source?.startAccessingSecurityScopedResource() ?? false
+    defer { if accessing { source?.stopAccessingSecurityScopedResource() } }
+    let size = try source.map { try $0.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0 } ?? data?.count ?? 0
+    guard size <= maximumBytes else { throw tooLarge }
     let directory = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    let name = file.filename.isEmpty ? "File" : (file.filename as NSString).lastPathComponent
     let destination = directory.appendingPathComponent(name)
-    if let source = file.fileURL {
-      let accessing = source.startAccessingSecurityScopedResource()
-      defer { if accessing { source.stopAccessingSecurityScopedResource() } }
-      do { try FileManager.default.copyItem(at: source, to: destination); return destination }
-      catch { /* Fall back to the file's data below. */ }
+    do {
+      if let source { try FileManager.default.copyItem(at: source, to: destination) }
+      else if let data { try data.write(to: destination, options: .atomic) }
+      else { throw VisualFileImport.ImportError.unavailable }
+      return destination
+    } catch {
+      try? FileManager.default.removeItem(at: directory)
+      throw error
     }
-    try file.data.write(to: destination, options: .atomic)
-    return destination
   }
 
   static func remove(_ url: URL) {
@@ -147,7 +189,7 @@ struct FloatVideoWithCodIntent: AppIntent {
   static var parameterSummary: some ParameterSummary { Summary("Float \(\.$video) with Cod") }
 
   @MainActor func perform() async throws -> some IntentResult {
-    let url = try IntentFileCopy.store(video)
+    let url = try await IntentFileCopy.store(video, kind: .video)
     IntentInbox.shared.deliverReference(.file(url, autoFloat: true))
     return .result()
   }
@@ -174,7 +216,7 @@ struct OpenDocumentWithCodIntent: AppIntent {
   static var parameterSummary: some ParameterSummary { Summary("Open \(\.$document) with Cod") }
 
   @MainActor func perform() async throws -> some IntentResult {
-    let url = try IntentFileCopy.store(document)
+    let url = try await IntentFileCopy.store(document, kind: .document)
     IntentInbox.shared.deliverReference(.file(url, autoFloat: false))
     return .result()
   }

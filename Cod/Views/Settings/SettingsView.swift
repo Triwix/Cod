@@ -6,6 +6,8 @@ struct SettingsView: View {
     @EnvironmentObject private var store: SnapStore
     @EnvironmentObject private var coordinator: CaptureCoordinator
     @StateObject private var savedReferences = SavedReferenceStore.shared
+    @ObservedObject private var tools = RecentFloats.shared
+    @ObservedObject private var links = RecentLinks.shared
     @State private var isEnablingNotifications = false
     @State private var confirmClearHistory = false
     @State private var pendingHistoryLimit: HistoryLimit?
@@ -33,21 +35,23 @@ struct SettingsView: View {
             .confirmationDialog(
                 "Clear Recents?", isPresented: $confirmClearHistory, titleVisibility: .visible
             ) {
-                if store.historyCount > 0 {
-                    Button("Clear Recent History (\(store.historyCount))", role: .destructive) { store.clearHistory() }
+                if recentCount > 0 {
+                    Button("Clear Recent History (\(recentCount))", role: .destructive) {
+                        cleaner.clearRecents(inUse: coordinator.pip.toolSession?.configuration)
+                    }
                 }
                 Button("Delete Everything, Including Starred", role: .destructive) {
-                    do { try savedReferences.clear(); store.clear() }
+                    do { try cleaner.deleteEverything(inUse: coordinator.pip.toolSession?.configuration) }
                     catch { coordinator.toast = .failure("Couldn't clear saved cards", error.localizedDescription) }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text(
-                    "Clear Recent History keeps starred items and saved cards. Delete Everything removes captures, starred items, saved cards and presets. Originals in Photos or Files and pending shares aren't deleted."
+                    "Clear Recent History removes images, videos, tools, scripts, documents and web links. It keeps starred items and saved cards. Delete Everything removes those too. Your unfinished Text draft, originals in Photos or Files and pending shares aren't deleted."
                 )
             }
             .confirmationDialog(
-                "Remove older saved images?",
+                "Remove older saved history?",
                 isPresented: Binding(
                     get: { pendingHistoryLimit != nil },
                     set: { if !$0 { pendingHistoryLimit = nil } }
@@ -55,7 +59,7 @@ struct SettingsView: View {
             ) {
                 if let limit = pendingHistoryLimit {
                     Button(
-                        "Remove \(HistoryRetentionPolicy.removalCount(total: store.historyCount, limit: limit)) Images",
+                        "Remove \(removalCount(for: limit)) Items",
                         role: .destructive
                     ) {
                         applyHistoryLimit(limit)
@@ -65,7 +69,7 @@ struct SettingsView: View {
                 Button("Cancel", role: .cancel) { pendingHistoryLimit = nil }
             } message: {
                 Text(
-                    "Reducing the history limit removes older images saved in Cod. Choosing Off removes all saved history. Starred items, Photos and pending shares aren't removed."
+                    "Reducing the history limit removes older images and videos saved in Cod. Choosing Off removes them all, and web links too. Recent tools stay. Starred items, Photos and pending shares aren't removed."
                 )
             }
         }
@@ -257,7 +261,7 @@ struct SettingsView: View {
                 selection: Binding(
                     get: { settings.historyLimit },
                     set: { limit in
-                        if HistoryRetentionPolicy.removalCount(total: store.historyCount, limit: limit) > 0 {
+                        if removalCount(for: limit) > 0 {
                             pendingHistoryLimit = limit
                         } else {
                             applyHistoryLimit(limit)
@@ -277,27 +281,39 @@ struct SettingsView: View {
                 Text(historyDiskUsage.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "Calculating…")
                     .foregroundStyle(.secondary)
             }
-            .task(id: store.snaps) {
-                let bytes = await store.diskUsage()
+            .task(id: store.snaps.map(\.id) + tools.items.map(\.id)) {
+                let bytes = await store.diskUsage() + Task.detached { Slideshow.diskUsage() }.value
                 guard !Task.isCancelled else { return }
                 historyDiskUsage = bytes
             }
 
             Button("Clear Recents…", role: .destructive) { confirmClearHistory = true }
-                .disabled(store.snaps.isEmpty && savedReferences.items.isEmpty)
+                .disabled(!cleaner.hasAnything)
                 .accessibilityIdentifier("clear-history")
         } header: {
             Text("History")
         } footer: {
             Text(
-                "Saved media stay on this device and may be included in backups. Starred items, named cards and presets stay saved when History is Off or its limit is reduced. Clear Recents lets you clear recent history or delete everything, including those saves, after confirmation. Photos copies and pending shares aren't removed."
+                "Saved media stay on this device and may be included in backups. The limit covers images and videos. Off also stops saving web links. Recent tools, including scripts and document pages, are kept until you clear them. Starred items, named cards and presets stay saved when History is Off or its limit is reduced. Clear Recents lets you clear recent history or delete everything, including those saves, after confirmation. Photos copies and pending shares aren't removed."
             )
         }
     }
 
+    private var recentLinkCount: Int { links.items.filter { !$0.isStarred }.count }
+    private var recentCount: Int {
+        store.historyCount + recentLinkCount + tools.items.filter { !$0.isStarred }.count
+    }
+    private func removalCount(for limit: HistoryLimit) -> Int {
+        HistoryRetentionPolicy.removalCount(total: store.historyCount, limit: limit)
+            + (limit == .off ? recentLinkCount : 0)
+    }
+
+    private var cleaner: RecentsCleaner { RecentsCleaner(snaps: store, references: savedReferences) }
+
     private func applyHistoryLimit(_ limit: HistoryLimit) {
         settings.historyLimit = limit
         store.trim(to: limit)
+        if limit == .off { links.clearUnstarred() }
     }
 
     // MARK: - Saving
@@ -346,8 +362,11 @@ struct SettingsView: View {
             if pro.isPro {
                 LabeledContent("Cod Pro", value: pro.access.summary)
                     .accessibilityIdentifier("settings-pro-status")
-                if pro.hasActiveSubscription {
+                if pro.canManageSubscription {
                     Button("Manage Subscription") { managingSubscription = true }
+                        .accessibilityIdentifier("settings-manage-subscription")
+                }
+                if pro.hasActiveSubscription {
                     Button("Upgrade to Lifetime") { coordinator.proPrompt = .init(feature: nil) }
                 }
             } else {
@@ -373,7 +392,9 @@ struct SettingsView: View {
             }
         } footer: {
             if !pro.isPro {
-                Text("Cropping and floating images, Shortcuts, Copy Text, Translate and Scan Code are always free.")
+                Text("Cropping and floating images, the image and screenshot Shortcuts, Copy Text, Translate and Scan Code are always free. Other Shortcuts need Pro when what they float does.")
+            } else if let note = pro.lifetimeRenewalNote {
+                Text(note).accessibilityIdentifier("settings-lifetime-renewal-note")
             }
         }
         .manageSubscriptionsSheet(isPresented: $managingSubscription)

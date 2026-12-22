@@ -28,10 +28,7 @@ final class ShortcutFlowTests: XCTestCase {
         continueAfterFailure = false
         install("Add Screenshot Shortcut")
         cod.terminate()
-        let play = shortcuts.buttons.matching(NSPredicate(format: "label IN {'Run Shortcut', 'play', 'Run'}"))
-            .firstMatch
-        XCTAssertTrue(play.waitForExistence(timeout: 8), shortcuts.debugDescription)
-        play.tap()
+        runInstalledShortcut()
         finishSystemHandoff()
         cod.tabBars.buttons["Float"].tap()
         XCTAssertTrue(cod.staticTexts["received-image-size"].waitForExistence(timeout: 8))
@@ -43,10 +40,7 @@ final class ShortcutFlowTests: XCTestCase {
         continueAfterFailure = false
         install("Add Crop Shortcut")
         cod.terminate()
-        let play = shortcuts.buttons.matching(NSPredicate(format: "label IN {'Run Shortcut', 'play', 'Run'}"))
-            .firstMatch
-        XCTAssertTrue(play.waitForExistence(timeout: 8), shortcuts.debugDescription)
-        play.tap()
+        runInstalledShortcut()
         finishSystemHandoff()
         // Crop With Cod always opens the editor; it must not float directly.
         XCTAssertTrue(cod.buttons["cancel-selection"].waitForExistence(timeout: 8), cod.debugDescription)
@@ -55,6 +49,18 @@ final class ShortcutFlowTests: XCTestCase {
         shot.lifetime = .keepAlways
         add(shot)
         cod.buttons["cancel-selection"].tap()
+    }
+
+    /// Runs the workflow just added, once Shortcuts itself is in front. The
+    /// confirmation sheet can close before its library or editor appears.
+    private func runInstalledShortcut() {
+        XCTAssertTrue(shortcuts.wait(for: .runningForeground, timeout: 15), "Shortcuts must open after installing")
+        let play = shortcuts.buttons.matching(NSPredicate(format: "label IN {'Run Shortcut', 'play', 'Run'}"))
+            .firstMatch
+        let ready = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in play.exists && play.isHittable }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, shortcuts.debugDescription)
+        play.tap()
     }
 
     private func install(_ button: String, fromHome: Bool = false) {
@@ -87,6 +93,12 @@ final class ShortcutFlowTests: XCTestCase {
             .first(where: \.isHittable)
         XCTAssertNotNil(addButton, "The native Add Shortcut confirmation must be on screen")
         addButton?.tap()
+        // A busy simulator can drop one tap. Try once more if it did.
+        if let addButton {
+            let closed = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in !addButton.exists || !addButton.isHittable }, object: nil)
+            if XCTWaiter.wait(for: [closed], timeout: 5) != .completed { addButton.tap() }
+        }
         // Only replaces the diagnostic Shortcut installed by this test.
         if shortcuts.buttons["Replace"].waitForExistence(timeout: 2) {
             shortcuts.buttons["Replace"].tap()

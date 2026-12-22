@@ -80,7 +80,7 @@ struct ProView: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("pro-feature-\(item.rawValue)")
       }
-      Text("Always free: crop and float images and screenshots, the Share and Back Tap Shortcuts, Copy Text, Translate, Scan Code, Recents and Safari Video.")
+      Text("Always free: crop and float images and screenshots, the image Shortcuts for the Share Sheet and Back Tap, Copy Text, Translate, Scan Code, Recents and Safari Video.")
         .font(.footnote).foregroundStyle(.secondary)
         .padding(.top, 4)
     }
@@ -96,9 +96,13 @@ struct ProView: View {
       Label(pro.access.summary, systemImage: "checkmark.seal.fill")
         .font(.headline).foregroundStyle(.green)
         .accessibilityIdentifier("pro-status")
-      if pro.hasActiveSubscription {
+      if let note = pro.lifetimeRenewalNote {
+        Text(note).font(.footnote).accessibilityIdentifier("pro-lifetime-renewal-note")
+      }
+      if pro.canManageSubscription {
         Button("Manage Subscription") { managingSubscription = true }
           .buttonStyle(CodActionStyle(emphasis: .secondary, compact: true))
+          .accessibilityIdentifier("pro-manage-subscription")
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -126,7 +130,7 @@ struct ProView: View {
         if let plan, let product = pro.products[plan] {
           Button { Task { await buy(product) } } label: {
             Group {
-              if isPurchasing { ProgressView() } else { Text(buyTitle(plan)) }
+              if isPurchasing { ProgressView() } else { Text(ProCopy.buyTitle(plan, trial: pro.trials[plan])) }
             }
             .frame(maxWidth: .infinity, minHeight: 36)
           }
@@ -134,11 +138,11 @@ struct ProView: View {
           .disabled(isPurchasing || isRestoring)
           .accessibilityIdentifier("pro-purchase")
           .padding(.top, 4)
-          Text(disclosure(for: product, plan: plan))
+          Text(ProCopy.disclosure(plan, price: product.displayPrice, trial: pro.trials[plan]))
             .font(.footnote).foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("pro-disclosure")
-          if plan == .lifetime, pro.hasActiveSubscription {
+          if plan == .lifetime, pro.canManageSubscription, pro.subscription?.willRenew != false {
             VStack(alignment: .leading, spacing: 8) {
               Text("Buying Lifetime doesn't cancel your subscription or free trial. Cancel it yourself so you aren't charged again.")
                 .font(.footnote.weight(.semibold))
@@ -175,7 +179,7 @@ struct ProView: View {
         VStack(alignment: .leading, spacing: 2) {
           HStack(spacing: 6) {
             Text(option.title).font(.headline)
-            if option.isSubscription, let trial = pro.trial {
+            if let trial = pro.trials[option] {
               Text("\(trial.phrase) free")
                 .font(.caption2.weight(.bold))
                 .padding(.horizontal, 7).padding(.vertical, 2)
@@ -226,27 +230,6 @@ struct ProView: View {
     }
   }
 
-  private func buyTitle(_ plan: ProPlan) -> String {
-    switch plan {
-    case .lifetime: return "Buy Lifetime"
-    case .yearly, .monthly: return pro.trial.map { "Start \($0.title) Free Trial" } ?? "Subscribe"
-    }
-  }
-
-  private func disclosure(for product: Product, plan: ProPlan) -> String {
-    let renewal = "Renews automatically until you cancel. Cancel anytime in Settings at least 24 hours before the end of the period."
-    switch plan {
-    case .lifetime:
-      return "One payment of \(product.displayPrice). Pro stays unlocked on your devices and works with Family Sharing."
-    case .yearly, .monthly:
-      let period = plan == .yearly ? "year" : "month"
-      if let trial = pro.trial {
-        return "Free for \(trial.phrase), then \(product.displayPrice) a \(period). \(renewal) If you cancel during the trial, you won't be charged."
-      }
-      return "\(product.displayPrice) a \(period). \(renewal)"
-    }
-  }
-
   static var privacyPolicyURL: URL? {
     guard let value = Bundle.main.object(forInfoDictionaryKey: "CodPrivacyPolicyURL") as? String,
           value.hasPrefix("https://") else { return nil }
@@ -263,7 +246,7 @@ struct ProView: View {
       switch try await pro.complete(try await purchase(product)) {
       case .purchased:
         dismiss()
-        coordinator.toast = .info("Cod Pro is on", "Thanks! Everything in Cod is unlocked.")
+        coordinator.toast = .info("Cod Pro is on", pro.lifetimeRenewalNote ?? "Thanks! Everything in Cod is unlocked.")
       case .pending:
         message = "Waiting for approval. Pro turns on as soon as the purchase is approved."
       case .cancelled:

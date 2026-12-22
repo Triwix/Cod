@@ -1,15 +1,26 @@
 import Foundation
 
-/// One web link shared into Cod's Share extension, waiting for the person to
+/// A web link shared into Cod's Share extension, waiting for the person to
 /// open Cod. Like the image handoff, the extension never opens the app; Cod
-/// claims the link once, within a few minutes, when it next becomes active.
+/// opens a link by itself once, within a few minutes, when it next becomes
+/// active. A link that something newer replaced, or that needs Pro first,
+/// waits up to a day for a tap instead.
 final class SharedLinkHandoff {
   static let shared = SharedLinkHandoff()
   static let maximumAge: TimeInterval = 300
+  static let maximumWait: TimeInterval = 86_400
+
+  struct Link: Equatable {
+    let id: String
+    let url: URL
+    let createdAt: Date
+  }
 
   private struct Record: Codable {
     let url: URL
     let createdAt: Date
+    /// True once the link needs a tap to open.
+    var deferred: Bool?
   }
 
   private let container: () -> URL?
@@ -19,29 +30,89 @@ final class SharedLinkHandoff {
     return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
   }) { self.container = container }
 
-  private var file: URL? {
+  private var directory: URL? {
     container()?.appendingPathComponent("Shared Link", isDirectory: true)
-      .appendingPathComponent("link.json")
   }
 
+  /// Each link has its own file, so removing one Cod has read can't remove a
+  /// newer one the extension writes at the same moment.
   func store(_ url: URL, now: Date = Date()) throws {
-    guard let file else { throw SharedImageInbox.InboxError.unavailable }
-    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    guard var directory else { throw SharedImageInbox.InboxError.unavailable }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     var excluded = URLResourceValues()
     excluded.isExcludedFromBackup = true
-    var directory = file.deletingLastPathComponent()
     try? directory.setResourceValues(excluded)
-    try JSONEncoder().encode(Record(url: url, createdAt: now)).write(to: file, options: .atomic)
+    let older = files()
+    try write(Record(url: url, createdAt: now), to: directory.appendingPathComponent(UUID().uuidString + ".json"))
+    for file in older { try? FileManager.default.removeItem(at: file) }
   }
 
-  /// The pending link, removed as it's read. Old links are discarded.
-  func claim(now: Date = Date()) -> URL? {
-    guard let file, let data = try? Data(contentsOf: file) else { return nil }
+  /// The newest link that may still open by itself.
+  func pending(now: Date = Date()) -> Link? {
+    current(now: now).first { $0.record.deferred != true }.map(\.link)
+  }
+
+  /// The newest link that needs a tap to open.
+  func waiting(now: Date = Date()) -> Link? {
+    current(now: now).first { $0.record.deferred == true }.map(\.link)
+  }
+
+  func remove(_ id: String) {
+    guard let file = file(for: id) else { return }
     try? FileManager.default.removeItem(at: file)
-    guard let record = try? JSONDecoder().decode(Record.self, from: data),
-      now.timeIntervalSince(record.createdAt) <= Self.maximumAge
-    else { return nil }
-    return record.url
+  }
+
+  func deferOpening(_ id: String) {
+    guard let file = file(for: id), let data = try? Data(contentsOf: file),
+      var record = try? JSONDecoder().decode(Record.self, from: data), record.deferred != true
+    else { return }
+    record.deferred = true
+    try? write(record, to: file)
+  }
+
+  /// Something else was asked for, so a pending link no longer opens itself.
+  func deferPending(now: Date = Date()) {
+    for entry in current(now: now) where entry.record.deferred != true { deferOpening(entry.link.id) }
+  }
+
+  /// The pending link, removed as it's read.
+  func claim(now: Date = Date()) -> URL? {
+    guard let link = pending(now: now) else { return nil }
+    remove(link.id)
+    return link.url
+  }
+
+  private func file(for id: String) -> URL? {
+    guard !id.contains("/") else { return nil }
+    return directory?.appendingPathComponent(id)
+  }
+
+  private func files() -> [URL] {
+    guard let directory else { return [] }
+    let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+    return (files ?? []).filter { $0.pathExtension == "json" }
+  }
+
+  /// Links still worth keeping, newest first. Expired ones are deleted here,
+  /// the first time Cod looks after they expire.
+  private func current(now: Date) -> [(link: Link, record: Record)] {
+    files().compactMap { file -> (link: Link, record: Record)? in
+      // Unreadable now (for example before the first unlock) may be readable later.
+      guard let data = try? Data(contentsOf: file) else { return nil }
+      guard let record = try? JSONDecoder().decode(Record.self, from: data),
+        now.timeIntervalSince(record.createdAt) <= (record.deferred == true ? Self.maximumWait : Self.maximumAge)
+      else {
+        try? FileManager.default.removeItem(at: file)
+        return nil
+      }
+      return (Link(id: file.lastPathComponent, url: record.url, createdAt: record.createdAt), record)
+    }
+    .sorted { $0.link.createdAt > $1.link.createdAt }
+  }
+
+  private func write(_ record: Record, to file: URL) throws {
+    try JSONEncoder().encode(record)
+      .write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
   }
 }
 

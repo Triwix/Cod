@@ -26,6 +26,11 @@ final class IntentInbox: ObservableObject {
         let content: Content
     }
     @Published var pendingReference: ReferenceInput?
+    /// True until the app has taken everything a Shortcut or notification sent.
+    var hasPendingInput: Bool {
+        pendingReference != nil || pendingImage != nil || pendingFloatImage != nil
+            || wantsLatestScreenshot || wantsFloatLatest || pendingQuickFloatRequestID != nil
+    }
 
     func deliver(_ image: UIImage) {
         pendingReference = nil
@@ -108,6 +113,7 @@ struct FloatPDFPageWithCodIntent: AppIntent {
     static var parameterSummary: some ParameterSummary { Summary("Float page \(\.$page) of \(\.$document) with Cod") }
     @MainActor func perform() async throws -> some IntentResult {
         guard page >= 1 else { throw PDFReferenceError.invalidPage }
+        try IntentFileCopy.checkSize(of: document, kind: .document)
         let reference = try PDFReference(data: document.data)
         guard page <= reference.pageCount else { throw PDFReferenceError.invalidPage }
         IntentInbox.shared.deliverReference(.pdf(document.data, page: page))
@@ -238,6 +244,24 @@ struct FloatLatestScreenshotIntent: AppIntent {
     func perform() async throws -> some IntentResult {
         IntentInbox.shared.requestFloatLatest()
         return .result()
+    }
+}
+
+/// Tells Shortcuts and Siri that saved names changed, so new, renamed and
+/// removed references show up without reinstalling. Several changes in a row
+/// count as one.
+enum ShortcutNames {
+    @MainActor private static var refreshTask: Task<Void, Never>?
+
+    static func refresh() {
+        Task { @MainActor in
+            refreshTask?.cancel()
+            refreshTask = Task {
+                try? await Task.sleep(for: .milliseconds(400))
+                guard !Task.isCancelled else { return }
+                CodShortcuts.updateAppShortcutParameters()
+            }
+        }
     }
 }
 

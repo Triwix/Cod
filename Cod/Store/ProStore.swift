@@ -38,7 +38,7 @@ enum ProFeature: String, Identifiable, CaseIterable {
     case .tools: return "Timers, clocks, Pomodoro, Countdown To, System Monitor and Speedometer, in any window shape"
     case .teleprompter: return "Scripts that scroll, or step by word or line"
     case .textCards: return "Notes and text read from photos"
-    case .video: return "Videos, GIFs and web video links: crop, change speed, repeat a section"
+    case .video: return "Your videos and GIFs: crop, change speed, repeat a section. Web links: open the page in Cod and float its video, where the site allows it"
     case .pdf: return "PDFs, Word, PowerPoint, Excel and iWork files: one page, flip pages or auto-scroll"
     case .imageSets: return "Step through several photos"
     case .savedCards: return "One tap from widgets, Control Center and Shortcuts"
@@ -64,6 +64,13 @@ enum ProFeature: String, Identifiable, CaseIterable {
     case .slideshow: return .imageSets
     default: return .tools
     }
+  }
+}
+
+extension Snap {
+  var requiredFeature: ProFeature? {
+    get { requiredFeatureName.flatMap(ProFeature.init(rawValue:)) }
+    set { requiredFeatureName = newValue?.rawValue }
   }
 }
 
@@ -103,6 +110,26 @@ extension ProPlan {
   static func selection(chosen: ProPlan?, offered: [ProPlan]) -> ProPlan? {
     if let chosen, offered.contains(chosen) { return chosen }
     return offered.first
+  }
+}
+
+/// The words next to the price. Each takes the selected plan's own trial, so
+/// one plan never shows another's offer.
+enum ProCopy {
+  static func buyTitle(_ plan: ProPlan, trial: TrialLength?) -> String {
+    guard plan.isSubscription else { return "Buy Lifetime" }
+    return trial.map { "Start \($0.title) Free Trial" } ?? "Subscribe"
+  }
+
+  static func disclosure(_ plan: ProPlan, price: String, trial: TrialLength?) -> String {
+    guard plan.isSubscription else {
+      return "One payment of \(price). Pro stays unlocked on your devices and works with Family Sharing."
+    }
+    let terms = "\(price) a \(plan == .yearly ? "year" : "month")"
+    if let trial {
+      return "Free for \(trial.phrase), then \(terms). Renews automatically until you cancel. To avoid being charged, cancel in Settings at least 24 hours before the trial ends."
+    }
+    return "\(terms). Renews automatically until you cancel. Cancel in Settings at least 24 hours before the end of the period."
   }
 }
 
@@ -154,6 +181,10 @@ struct ProEntitlement: Equatable {
   var expiresAt: Date?
   var isRevoked = false
   var isTrial = false
+  /// Bought by someone else in the family, who alone can cancel it.
+  var isFamilyShared = false
+  /// Nil when the App Store hasn't said.
+  var willRenew: Bool?
 }
 
 enum ProAccess: Equatable {
@@ -169,10 +200,15 @@ enum ProAccess: Equatable {
   static func resolve(_ entitlements: [ProEntitlement]) -> ProAccess {
     let valid = entitlements.filter { !$0.isRevoked }
     if valid.contains(where: { $0.plan == .lifetime }) { return .lifetime }
-    let subscription = valid.filter(\.plan.isSubscription)
-      .max { ($0.expiresAt ?? .distantPast) < ($1.expiresAt ?? .distantPast) }
-    guard let subscription else { return .free }
+    guard let subscription = subscription(in: valid) else { return .free }
     return .subscribed(subscription.plan, expiresAt: subscription.expiresAt, trial: subscription.isTrial)
+  }
+
+  /// The current subscription, whatever else unlocks Pro. Someone who also
+  /// bought Lifetime may still be paying for it.
+  static func subscription(in entitlements: [ProEntitlement]) -> ProEntitlement? {
+    entitlements.filter { !$0.isRevoked && $0.plan.isSubscription }
+      .max { ($0.expiresAt ?? .distantPast) < ($1.expiresAt ?? .distantPast) }
   }
 
   /// Short status for Settings.
@@ -217,10 +253,14 @@ final class ProStore: ObservableObject {
 
   @Published private(set) var access: ProAccess
   @Published private(set) var products: [ProPlan: Product] = [:]
-  /// The free trial this Apple Account can still start, from App Store
-  /// Connect's introductory offer; nil when there's none or it was used.
-  @Published private(set) var trial: TrialLength?
-  var isTrialEligible: Bool { trial != nil }
+  /// The free trials this Apple Account can still start, by plan. Each plan
+  /// has its own introductory offer in App Store Connect, and may have none.
+  @Published private(set) var trials: [ProPlan: TrialLength] = [:]
+  /// The trial to mention where no plan is named, such as in Settings.
+  var trial: TrialLength? { trials[.yearly] ?? trials[.monthly] }
+  var isTrialEligible: Bool { !trials.isEmpty }
+  /// The current subscription, which can sit beside a Lifetime purchase.
+  @Published private(set) var subscription: ProEntitlement?
   @Published private(set) var isLoadingProducts = false
   @Published private(set) var productsError: String?
 
@@ -249,6 +289,26 @@ final class ProStore: ObservableObject {
     return false
   }
 
+  /// Family members can't manage a subscription someone else bought.
+  var canManageSubscription: Bool { subscription.map { !$0.isFamilyShared } ?? false }
+
+  /// Shown to someone who has Lifetime and a subscription of their own.
+  var lifetimeRenewalNote: String? {
+    guard access == .lifetime, canManageSubscription, let subscription else { return nil }
+    return Self.renewalNote(for: subscription)
+  }
+
+  static func renewalNote(for subscription: ProEntitlement) -> String? {
+    let date = subscription.expiresAt.map { " on \($0.formatted(date: .abbreviated, time: .omitted))" } ?? ""
+    switch subscription.willRenew {
+    case false?: return nil
+    case true?:
+      return "Your \(subscription.plan.title.lowercased()) subscription still renews\(date). Lifetime doesn't cancel it, so cancel it in Manage Subscription."
+    case nil:
+      return "You also have a \(subscription.plan.title.lowercased()) subscription. Lifetime doesn't cancel it. Check Manage Subscription to see if it renews."
+    }
+  }
+
   /// Listens for renewals, refunds, Ask to Buy approvals and purchases made
   /// on other devices, then reads the current entitlements.
   func start() {
@@ -269,11 +329,17 @@ final class ProStore: ObservableObject {
     for await result in Transaction.currentEntitlements {
       guard case .verified(let transaction) = result,
             let plan = ProPlan(productID: transaction.productID) else { continue }
+      var willRenew: Bool?
+      if plan.isSubscription, let status = await transaction.subscriptionStatus,
+         case .verified(let renewal) = status.renewalInfo { willRenew = renewal.willAutoRenew }
       entitlements.append(.init(
         plan: plan, expiresAt: transaction.expirationDate,
         isRevoked: transaction.revocationDate != nil,
-        isTrial: transaction.offerType == .introductory))
+        isTrial: transaction.offerType == .introductory,
+        isFamilyShared: transaction.ownershipType == .familyShared,
+        willRenew: willRenew))
     }
+    subscription = ProAccess.subscription(in: entitlements)
     access = .resolve(entitlements)
     defaults.set(access.cacheValue, forKey: Self.cacheKey)
     await updateTrialEligibility()
@@ -318,16 +384,19 @@ final class ProStore: ObservableObject {
     await refresh()
   }
 
-  /// A free trial is offered once per subscription group, so the yearly
-  /// plan's eligibility answers for both subscriptions.
+  /// A free trial can be used once per subscription group, so one plan's
+  /// eligibility answers for both. The offer itself belongs to each plan.
   private func updateTrialEligibility() async {
-    guard let subscription = (products[.yearly] ?? products[.monthly])?.subscription,
-          let offer = subscription.introductoryOffer, offer.paymentMode == .freeTrial else {
-      trial = nil
+    let offers = products.compactMapValues { product -> TrialLength? in
+      guard let offer = product.subscription?.introductoryOffer, offer.paymentMode == .freeTrial else { return nil }
+      return TrialLength(value: offer.period.value, unit: .init(offer.period.unit))
+    }
+    guard let subscription = offers.keys.first.flatMap({ products[$0]?.subscription }),
+          await subscription.isEligibleForIntroOffer else {
+      trials = [:]
       return
     }
-    let length = TrialLength(value: offer.period.value, unit: .init(offer.period.unit))
-    trial = await subscription.isEligibleForIntroOffer ? length : nil
+    trials = offers
   }
 
   #if DEBUG && targetEnvironment(simulator)

@@ -1,6 +1,6 @@
 # Cod privacy policy — release draft
 
-Last updated: November 13, 2026.
+Last updated: December 22, 2026.
 
 Publication requires the developer's approved identity/contact details below.
 This draft describes Cod 1.0's supported-only configuration. Unsupported launch,
@@ -25,16 +25,27 @@ replaces the previous pending image. Cod removes this temporary copy after
 Picture in Picture starts successfully. If floating fails, is interrupted, or
 you cancel cropping, the copy remains available to retry or remove in Cod.
 After five minutes, a pending image no longer starts floating automatically.
+A web link shared to Cod is kept separately from a shared image, in the same
+container and also outside backups. For up to five minutes, opening Cod opens
+the newest share by itself. If you open Cod for something newer, or the link
+needs Cod Pro first, it waits on the Float screen for up to a day after you
+shared it, until you open or remove it. An expired link no longer appears, and
+its file is deleted the next time Cod checks for shared links.
 Images saved in the older Shared Images inbox by an earlier test build remain
 there until you explicitly remove them; new shares no longer use that inbox.
 
 History separately stores recent images, imported video copies, and recognized text or barcode
 results in Cod's private storage. You can set a history limit, turn history off,
-or clear it in Settings. Starred items are deliberate saves: they remain when history is
-Off, trimmed or cleared with Clear Recents. Clear Recents also offers
-Delete Everything, Including Starred, after confirmation. Starred items have a locally
+or clear it in Settings. The limit covers images and videos. Turning history Off
+also stops saving web links and removes the unstarred ones. Starred items are deliberate saves: they remain when history is
+Off, trimmed or cleared with Clear Recents. Clear Recents, in both Recents and
+Settings, removes unstarred images, videos, tools, scripts, documents and web
+links. It also offers Delete Everything, Including Starred, after confirmation. Starred items have a locally
 stored ordering. Recents also lists the tool setups you float (for example a timer
-length or a teleprompter script), stored locally; up to 30 unstarred setups are kept. History may be included in your normal device backup.
+length, a teleprompter script with its text, or the page images of a document or
+image set), stored locally; up to 30 unstarred setups are kept, including while
+History is Off, until you clear them. Up to 20 unstarred web pages opened in
+Video from a Link are kept with their full address and title. History may be included in your normal device backup.
 Preferences, including whether the optional introduction has been completed or
 skipped, are stored locally. Routine diagnostic logging is disabled in public
 Release builds. Development test builds keep bounded local logs of operational
@@ -51,7 +62,10 @@ left by an interrupted session in its own playback folders. It does not sweep
 provider folders or delete your original media.
 
 The unified Text editor, with optional Teleprompter mode, retains a local draft
-between visits. Earlier separate drafts remain available locally for migration.
+between visits. Text you import or open from Recents or a saved card is edited
+separately and doesn't replace that draft unless you choose Keep as My Draft. An
+unsaved edit to it is kept so that Cod can offer it again, until you save, float
+or keep that text, or use Delete Everything. Earlier separate drafts remain available locally for migration.
 Gray example
 placeholders are not saved as the user's draft. Delete
 the text in the corresponding editor to clear its draft. Clearing image
@@ -66,11 +80,12 @@ original image for comparison after text recognition. Delete them in Recents →
 Saved cards & presets. Clear Recents does not delete these saves;
 Delete Everything in Recents does. Saved content and a catalog of starred
 images are stored in Cod's shared local container for its own widgets and
-controls. Widget labels display names, not the underlying text or images.
+controls. Their names also appear in the Shortcuts app and wherever iOS shows
+Cod's actions. Widget labels display names, not the underlying text or images.
 These local saves may be included in normal device backups; this version does
 not offer iCloud synchronization.
 If a local index cannot be read, Cod preserves it rather than silently replacing
-it during a normal save. Recents offers a non-destructive reload. Explicit
+it during a normal save, and keeps image files it may refer to. Recents offers a non-destructive reload. Explicit
 Delete Everything can reset damaged saved data and remove recognized media left
 by interrupted saves; it still does not clear separate drafts, pending shares or
 originals in Photos or Files.
@@ -88,21 +103,25 @@ are controlled separately.
 
 ## Permissions and clipboard
 
-The system photo picker gives Cod only the images you choose, without requiring
+The system photo picker gives Cod only the images and videos you choose, without requiring
 access to the whole photo library. Reading the latest screenshot requires Photos
-permission. Saving an image to Photos requests the relevant permission when
+permission. If you have allowed it, Cod also checks for a newer screenshot when
+you return to the app, which can download it from iCloud Photos. It opens it for
+cropping or, if you chose an instant action in Settings, runs that action on it
+without another tap. You can turn this check off in Settings. Saving an image to Photos requests the relevant permission when
 needed. Permission can be changed in iOS Settings.
 
 The Speedometer tool uses your location only while it is floating or being set
-up, after you allow location access. Cod reads your current speed, shows it in
-the floating window and immediately discards it. Locations are never stored,
+up, after you allow location access. While you set it up, updates run only with
+Cod open; they continue in the background only while the Speedometer floats. Cod
+keeps the latest speed in memory to show it. Locations are never saved,
 logged or sent. Closing the Speedometer stops location updates; iOS shows its
-location indicator while they run.
+location indicator while they run in the background.
 
 System Monitor shows only the readings you turn on: battery, thermal state (how warm iOS rates the device),
 download and upload rate, connection type, free storage, memory in use, CPU use
-and Low Power Mode. They are read on the iPhone once a second for display only
-and are never stored or sent. For network rates Cod reads byte counts, never the
+and Low Power Mode. Only the readings being shown are read, about once a second
+(free storage less often), and they are never saved or sent. For network rates Cod reads byte counts, never the
 content or destination of your traffic.
 
 Cod reads the clipboard when you tap Paste. It writes to the clipboard when
@@ -120,37 +139,43 @@ latest-screenshot control reads only Photos assets you have permitted. Apple
 manages its own permission prompts and processing under its privacy policies.
 
 Additional text and PDF-page actions in Shortcuts use only the input explicitly
-supplied to them. Selecting Cod in a text share sheet renders that text locally
+supplied to them. Files given to Cod's Shortcuts actions are copied to its
+temporary folder, and the copy is removed after Cod opens it. If that is
+interrupted, iOS clears it with other temporary files. Selecting Cod in a text share sheet renders that text locally
 and follows the same manual-open or tapped-notification flow as shared images.
 The app does not open itself from its Share extension.
 
 The optional Float Video with Cod Safari extension runs in Safari after you
 turn it on in iPhone Settings and allow it on websites. It looks for video
-elements on the pages you visit so it can show a Float button; tapping it asks
-Safari to play that video in Picture in Picture. The extension does not read,
-store or send page content, browsing history or form data, and it doesn't
-communicate with the Cod app or the developer. It saves only your Show Float
+elements on the pages you visit, and checks their size, position and playback
+state, so it can show a Float button. Tapping it asks Safari to play that video
+in Picture in Picture, even if the page asked browsers not to offer that. The
+extension does not read text or form data, does not store or send page content
+or browsing history, and doesn't communicate with the Cod app or the developer. It saves only your Show Float
 button preference in Safari's extension storage.
 
 Cod Pro is sold through Apple's App Store. Apple processes the purchase,
-subscription and payment details; the developer never receives them. Cod reads
-only the App Store's signed transaction record to decide whether Pro is
-unlocked, and stores that result on the device. You can manage or cancel a
+subscription and payment details; Cod never receives your payment details. Cod
+asks the App Store for its products, prices and trial offers, and reads its
+signed transaction and renewal records to decide whether Pro is unlocked and
+whether a subscription will renew. It stores only whether Pro is unlocked, and
+by which kind of purchase, on the device. You can manage or cancel a
 subscription in iPhone Settings → your name → Subscriptions.
 
 Documents (Word, PowerPoint, Excel, Pages, Keynote, Numbers, text, Markdown
 and RTF) are converted on the device; Cod doesn't upload them. Video from a Link
 loads the web page you choose in a private web view with no persistent cookies;
-the website handles your visit under its own policy. The addresses and titles
+the website receives your request, may load content from other companies, and
+handles your visit under its own policy. The addresses and titles
 of pages you open there are listed in Recents on your iPhone, so you can open
-them again, until you remove them or clear Recents. They aren't sent anywhere. A link shared
-to Cod's Share extension is kept in Cod's local container for up to five
-minutes, until you open Cod, and is then deleted. Auto-scroll documents,
+them again, until you remove them or clear Recents. Cod doesn't send that list
+anywhere. Auto-scroll documents,
 image sets and PDF pages you float are kept as images in Cod's private storage
 while they're listed in Recents.
 
 Image sets copy the photos you pick into Cod's private storage on this iPhone.
-Sets that no saved reference uses are deleted the next time Cod opens.
+Copies that nothing in Recents, no saved card and no floating window uses are
+deleted when you clear Recents or the next time Cod opens.
 
 Float Saved Reference actions, widgets and configurable controls use the saved
 item or starred image you select. They ask iOS to open Cod to start playback;

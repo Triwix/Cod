@@ -60,6 +60,9 @@ struct PDFReferenceView: View {
   @State private var errorMessage: String?
   @State private var session: FloatingToolSession?
   @State private var scriptMessage: String?
+  @State private var readingText: Task<Void, Never>?
+  /// A script that stopped at the character limit, waiting for a decision.
+  @State private var cutOffScript: PDFReference.Script?
   @FocusState private var focusedPage: PageField?
 
   init(reference: PDFReference) {
@@ -71,16 +74,25 @@ struct PDFReferenceView: View {
 
   private var autoScroll: Bool { mode == .scroll }
 
-  private func useTextAsScript() {
+  private func useTextAsScript(pages: ClosedRange<Int>? = nil) {
     focusedPage = nil
-    let script = reference.script
-    guard !script.isEmpty else {
-      scriptMessage = "This document has no text to read. It may be scanned. Float its pages instead."
-      return
+    scriptMessage = nil
+    readingText?.cancel()
+    readingText = Task {
+      defer { if !Task.isCancelled { readingText = nil } }
+      guard let script = try? await reference.readScript(pages: pages) else { return }
+      guard !script.text.isEmpty else {
+        scriptMessage = "This document has no text to read. It may be scanned. Float its pages instead."
+        return
+      }
+      if script.isCutOff { cutOffScript = script } else { openScript(script.text) }
     }
+  }
+
+  private func openScript(_ text: String) {
     // Floating the script asks for Pro, as for any teleprompter.
     coordinator.prioritizeExplicitInput()
-    coordinator.route = .init(kind: .text(script, teleprompter: true))
+    coordinator.route = .init(kind: .text(text, teleprompter: true))
   }
 
   var body: some View {
@@ -122,7 +134,7 @@ struct PDFReferenceView: View {
         } else if mode == .page, let image {
           guard coordinator.unlocks(.pdf) else { return }
           dismiss()
-          coordinator.floatImmediately(image: image, origin: .imported)
+          coordinator.floatImmediately(image: image, origin: .imported, requires: .pdf)
         }
       } label: {
         Label(floatTitle, systemImage: "pip.enter")
@@ -185,7 +197,9 @@ struct PDFReferenceView: View {
             guard let image else { return }
             coordinator.prioritizeExplicitInput()
             dismiss()
-            coordinator.restoreFloatingSelection(image)
+            // Cropping, copying and saving a page are free. Floating it is Pro,
+            // the same as Float Page.
+            coordinator.restoreFloatingSelection(image, origin: .imported, requires: .pdf)
           } label: {
             Label("Crop a Region", systemImage: "crop").frame(maxWidth: .infinity, minHeight: 36)
           }
@@ -216,8 +230,16 @@ struct PDFReferenceView: View {
       if let session { Section("Playback") { FloatingToolPlaybackControls(session: session) } }
       Section {
         Button("Use Text as Teleprompter Script", systemImage: "text.alignleft") { useTextAsScript() }
-          .disabled(coordinator.isWorking)
+          .disabled(coordinator.isWorking || readingText != nil)
           .accessibilityIdentifier("pdf-use-text")
+        if reference.pageCount > 1, let range = scrollRange, mode != .page, range.last - range.first + 1 < reference.pageCount {
+          Button("Use Text from Pages \(range.first)–\(range.last)", systemImage: "text.alignleft") {
+            useTextAsScript(pages: range.first...range.last)
+          }
+          .disabled(coordinator.isWorking || readingText != nil)
+          .accessibilityIdentifier("pdf-use-range-text")
+        }
+        if readingText != nil { ProgressView("Reading text…") }
         if let scriptMessage {
           Text(scriptMessage).foregroundStyle(.secondary).accessibilityIdentifier("pdf-script-message")
         }
@@ -226,6 +248,20 @@ struct PDFReferenceView: View {
       } footer: {
         Text("Reads the document's text into the Teleprompter, where you can edit it. Scanned pages have no text to read.")
       }
+    }
+    .onDisappear { readingText?.cancel() }
+    .confirmationDialog(
+      "This document is longer than one script can hold",
+      isPresented: Binding(get: { cutOffScript != nil }, set: { if !$0 { cutOffScript = nil } }),
+      titleVisibility: .visible
+    ) {
+      Button("Use the First \(PDFReference.maximumScriptCharacters.formatted()) Characters") {
+        if let cutOffScript { openScript(cutOffScript.text) }
+        cutOffScript = nil
+      }
+      Button("Cancel", role: .cancel) { cutOffScript = nil }
+    } message: {
+      Text("A script holds \(PDFReference.maximumScriptCharacters.formatted()) characters, so the text would stop on page \(cutOffScript?.lastPage ?? 1) of \(reference.pageCount). To read a later part, choose its pages in Flip Pages or Auto-scroll first.")
     }
     .navigationTitle(reference.name).navigationBarTitleDisplayMode(.inline)
     .toolbar {
@@ -333,15 +369,21 @@ struct PDFReferenceView: View {
     preparing = true
     defer { preparing = false }
     do {
-      let pages = try (range.first...range.last).map { number in
-        try autoreleasepool { try reference.image(pageIndex: number - 1, maximumEdge: CGFloat(Slideshow.storedEdge)) }
+      let staged = try Slideshow.Staged()
+      var firstSize = FloatWindowShape.tall.size
+      for number in range.first...range.last {
+        try autoreleasepool {
+          let page = try reference.image(pageIndex: number - 1, maximumEdge: CGFloat(Slideshow.storedEdge))
+          if number == range.first { firstSize = page.size }
+          try staged.add(page)
+        }
       }
       var config = FloatingToolConfiguration(kind: .slideshow)
-      config.slideNames = try Slideshow.store(pages)
+      config.slideNames = try staged.publish()
       config.slideInterval = flipInterval
       config.startsPaused = true
       config.setName = "\(reference.name) · \(range.first)–\(range.last)"
-      config.windowShape = flipShape ?? FloatWindowShape.closest(to: pages[0].size)
+      config.windowShape = flipShape ?? FloatWindowShape.closest(to: firstSize)
       config.interfaceStyle = coordinator.currentInterfaceStyle
       let created = FloatingToolSession(configuration: config)
       session = created

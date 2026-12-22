@@ -1,6 +1,6 @@
 # Cod 1.0 — App Store submission draft
 
-Draft for build 32. Nothing here has been published or entered in App Store
+Draft for build 38. Nothing here has been published or entered in App Store
 Connect. The account owner must approve every answer and fill in the marked
 fields. Whether the name is available is only known once the App Store Connect
 record is created.
@@ -47,8 +47,8 @@ Don't use other apps' names.)
 > • Share Sheet: add "Float with Cod" once, then float any photo straight from
 >   Photos.
 > • Say "Crop my latest screenshot with Cod" to jump straight to cropping.
-> • Build your own: Crop With Cod, Float With Cod, Float Text With Cod and
->   Float PDF Page With Cod work in any Shortcut.
+> • Build your own: Crop With Cod and Float With Cod work in any Shortcut. With
+>   Cod Pro, so do timers, tools, text, videos and documents.
 > • Control Center, Lock Screen and Action Button controls float your latest
 >   screenshot (iOS 18 or later).
 >
@@ -61,8 +61,8 @@ Don't use other apps' names.)
 >   what you use most.
 >
 > MORE THINGS TO FLOAT WITH COD PRO
-> Video from a link at the speed you want, or one section on repeat. Word,
-> PowerPoint and Keynote files flipped page by page.
+> Your own videos at the speed you want, cropped, or with one section on repeat.
+> Web videos from a link. Word, PowerPoint and Keynote files flipped page by page.
 > Notes and teleprompter scripts, PDFs you can flip through page by page, image
 > sets, videos and GIFs. A timer, stopwatch, Pomodoro, a countdown to any date,
 > a clock and a world clock. A system monitor with the readings you pick:
@@ -71,12 +71,13 @@ Don't use other apps' names.)
 > and Control Center.
 >
 > Try Cod Pro free for 7 days with a monthly or yearly subscription, or buy it
-> once with Lifetime. Cropping, floating images, Shortcuts, Copy Text,
-> Translate and Scan Code are always free. Float web videos from Safari with
+> once with Lifetime. The trial is for new subscribers. Cropping, floating images
+> and screenshots, their Shortcuts, Copy Text, Translate and Scan Code are always
+> free. Float web videos from Safari with
 > the free Float Video extension.
 >
 > PRIVATE BY DESIGN
-> Everything happens on your device. No account, no ads, no analytics.
+> Cod works on your device. No account, no ads, no analytics.
 >
 > Good to know: iOS shows one Picture in Picture window at a time. Cod opens
 > briefly to start floating; then switch to any app.
@@ -113,7 +114,7 @@ Submit the products together with the app version.
 
 **Free:**
 - crop and float images and screenshots
-- the Share and Back Tap Shortcuts
+- the Share and Back Tap Shortcuts, and the actions for images and screenshots
 - Copy Text, Translate and Scan Code
 - Recents with stars
 - Safari Video
@@ -121,10 +122,11 @@ Submit the products together with the app version.
 **Pro:**
 - live tools and window shapes
 - Teleprompter and text cards
-- videos and GIFs
-- PDFs
+- videos and GIFs, and web videos opened from a link
+- PDFs and documents, including a crop of a page (cropping, copying and saving one is free)
 - image sets
 - saved cards and presets, including their widgets, controls and Shortcut action
+- the Shortcuts actions for timers, tools, text, PDF pages, videos, links and documents
 
 Setting up a Pro tool is free; only floating it asks for Pro.
 
@@ -143,6 +145,13 @@ show content in the Simulator.
 - It also opens from Settings → Cod Pro.
 - Use the sandbox account to start the 7-day trial or buy Lifetime.
 - Restore Purchases is on the Pro screen and in Settings.
+- Buying Lifetime doesn't cancel a subscription, so Cod says so while one still renews and keeps Manage Subscription available.
+
+**Shortcuts actions:**
+- Float Timer, Float Tool, Float Text, Float PDF Page and Float Video open Cod and start floating. Open Document opens the file's screen, ready to float. Without Pro, the Pro screen appears.
+- Stop Floating closes a window that Cod started. Windows started by a web page in Video from a Link or in Safari belong to the web view or Safari, so close those from the window.
+
+**Video from a Link:** the page opens in a WKWebView that keeps no cookies. Float asks the page's own video player to start Picture in Picture; some sites don't allow it, and Cod says so.
 
 **How floating works:**
 - **Still images:** Cod encodes them into a short looping video played with AVPlayerLayer and the public AVPictureInPictureController.
@@ -154,11 +163,11 @@ show content in the Simulator.
 
 **Background modes:**
 - **Audio:** keeps an active floating window playing.
-- **Location:** used only by the Speedometer tool while it's open or floating, because floating means Cod is in the background. Cod asks for When In Use permission only, shows the background location indicator, and stops updates when the Speedometer closes. Speed is shown and discarded; locations are never stored or sent.
+- **Location:** used only by the Speedometer tool. Setting it up uses location only while Cod is open. Background updates run only while it floats, because floating means Cod is in the background. Cod asks for When In Use permission only, shows the background location indicator, and stops updates when the Speedometer closes. Only the latest speed is kept, in memory; locations are never saved or sent.
 
 **Extensions:**
 - **Share extension:** it saves the image to an App Group. Then the user opens Cod or taps an optional local notification. It never launches Cod itself.
-- **Safari extension, Float Video with Cod:** it adds a Float button to web videos and starts Safari's own Picture in Picture. It doesn't read, store or send page content.
+- **Safari extension, Float Video with Cod:** it adds a Float button to web videos and starts Safari's own Picture in Picture. It needs access to all sites because a video can be on any of them, often inside a frame from another site; the user grants access per site in Safari. It inspects only video elements (size, position, playback state). It doesn't read text or forms, or store or send page content.
 
 **Optional system features:**
 - Timer alarms use AlarmKit (iOS 26 or later). They're off by default and ask for permission when turned on.
@@ -196,8 +205,9 @@ On the signed release build, on a physical iPhone:
 - **App Privacy:**
   - No developer collection, tracking, advertising, analytics or accounts.
   - Images, recognized text, Recents and saved cards stay on the device (and in device backups).
-  - Apple processes purchases; Cod receives only StoreKit's signed transaction status.
-  - Location for the Speedometer is read on the device and never stored or sent.
+  - Apple processes purchases; Cod receives StoreKit's product and offer details and signed transaction and renewal status.
+  - Location for the Speedometer is read on the device and never saved or sent.
+  - Sites opened in Video from a Link receive the request directly from the web view, as in any browser.
   - Confirm the final answers against the signed build and the hosted policy.
 - **Notifications:** optional, local only, carrying an ID and no image.
 - **Third-party code:** no third-party SDKs and no custom encryption. The owner answers the export-compliance questions (`ITSAppUsesNonExemptEncryption` is false).

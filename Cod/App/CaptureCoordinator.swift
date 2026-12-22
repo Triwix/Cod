@@ -11,6 +11,9 @@ final class CaptureCoordinator: ObservableObject {
         let id = UUID()
         var image: UIImage
         var origin: Snap.Origin
+        /// Set when floating this image needs Pro, such as a PDF page opened
+        /// for cropping. Copying, saving and sharing it stay free.
+        var requires: ProFeature?
 
         static func == (lhs: Pending, rhs: Pending) -> Bool { lhs.id == rhs.id }
     }
@@ -32,7 +35,7 @@ final class CaptureCoordinator: ObservableObject {
             case web(URL?)
             /// The Text editor with text read from a document, a translation
             /// or a PDF; `teleprompter` opens it as a script.
-            case text(String, teleprompter: Bool = false)
+            case text(String, teleprompter: Bool = false, note: String? = nil)
         }
 
         let id = UUID()
@@ -50,6 +53,11 @@ final class CaptureCoordinator: ObservableObject {
     @Published private(set) var sharedInboxError: String?
     private let sharedInbox: SharedImageInbox
     private let quickHandoff: QuickFloatHandoff
+    private let linkHandoff: SharedLinkHandoff
+    /// A shared link that didn't open by itself, waiting for a tap.
+    @Published private(set) var waitingLink: SharedLinkHandoff.Link?
+    /// What the image floating now needs, so restoring it keeps the rule.
+    private var floatingRequirement: ProFeature?
     private var quickRequestID: UUID?
     @Published private(set) var quickSharePreview: QuickFloatHandoff.Payload?
     @Published private(set) var lastExternalImageSize: CGSize?
@@ -90,7 +98,8 @@ final class CaptureCoordinator: ObservableObject {
         pip: PiPPinController,
         pro: ProStore? = nil,
         sharedInbox: SharedImageInbox = .shared,
-        quickHandoff: QuickFloatHandoff = .shared
+        quickHandoff: QuickFloatHandoff = .shared,
+        linkHandoff: SharedLinkHandoff = .shared
     ) {
         self.store = store
         self.settings = settings
@@ -98,6 +107,7 @@ final class CaptureCoordinator: ObservableObject {
         self.pro = pro ?? .shared
         self.sharedInbox = sharedInbox
         self.quickHandoff = quickHandoff
+        self.linkHandoff = linkHandoff
         observePiPStatus()
     }
 
@@ -133,11 +143,38 @@ final class CaptureCoordinator: ObservableObject {
         route = .init(kind: .web(url))
     }
 
-    /// A link shared to Cod's Share extension in the last few minutes.
-    func receiveSharedLink(_ handoff: SharedLinkHandoff = .shared) -> Bool {
-        guard let url = handoff.claim() else { return false }
-        openWebVideo(url)
+    /// Opens a link shared to Cod's Share extension in the last few minutes,
+    /// unless a newer image is waiting to float. The link then waits for a tap.
+    func receiveSharedLink(now: Date = Date()) -> Bool {
+        guard let link = linkHandoff.pending(now: now) else {
+            refreshWaitingLink(now: now)
+            return false
+        }
+        if let imageDate = quickHandoff.automaticStartDate(now: now), imageDate > link.createdAt {
+            linkHandoff.deferOpening(link.id)
+            refreshWaitingLink(now: now)
+            return false
+        }
+        openSharedLink(link)
         return true
+    }
+
+    /// The link is only used up once its page can open. On the free tier it
+    /// waits on the Float tab, so subscribing doesn't lose it.
+    func openSharedLink(_ link: SharedLinkHandoff.Link) {
+        if pro.isPro { linkHandoff.remove(link.id) } else { linkHandoff.deferOpening(link.id) }
+        openWebVideo(link.url)
+        refreshWaitingLink()
+    }
+
+    func discardWaitingLink() {
+        if let waitingLink { linkHandoff.remove(waitingLink.id) }
+        refreshWaitingLink()
+    }
+
+    func refreshWaitingLink(now: Date = Date()) {
+        let link = linkHandoff.waiting(now: now)
+        if link != waitingLink { waitingLink = link }
     }
 
     // MARK: - Ingestion
@@ -150,6 +187,7 @@ final class CaptureCoordinator: ObservableObject {
 
     func floatSavedReference(_ id: UUID) {
         prioritizeExplicitInput()
+        let request = explicitInputID
         do {
             if let item = SavedReferenceStore.shared.items.first(where: { $0.id == id }) {
                 // Saved cards and tool presets are Pro; starred images stay free.
@@ -162,8 +200,11 @@ final class CaptureCoordinator: ObservableObject {
                     tool.interfaceStyle = currentInterfaceStyle
                     if tool.hasTimerAlarm {
                         Task {
-                            do { try await FloatingTimerAlarms.shared.authorize(); floatTool(.init(configuration: tool), feature: .savedCards) }
-                            catch { toast = .failure("Couldn't start alarm preset", error.localizedDescription) }
+                            do {
+                                try await FloatingTimerAlarms.shared.authorize()
+                                guard request == explicitInputID else { return }
+                                floatTool(.init(configuration: tool), feature: .savedCards)
+                            } catch { if request == explicitInputID { toast = .failure("Couldn't start alarm preset", error.localizedDescription) } }
                         }
                     } else { floatTool(.init(configuration: tool), feature: .savedCards) }
                 } else { throw SavedReferenceError.invalidContent }
@@ -171,7 +212,10 @@ final class CaptureCoordinator: ObservableObject {
             }
             if let snap = store.snaps.first(where: { $0.id == id && $0.isFavorite }) {
                 if snap.isVideo { reopenVideo(snap, float: true) }
-                else if let image = store.image(for: snap) { receiveFloatIntentImage(image) }
+                else if let image = store.image(for: snap) {
+                    if let feature = snap.requiredFeature, !unlocks(feature) { return }
+                    receiveFloatIntentImage(image, requires: snap.requiredFeature)
+                }
                 else { throw SavedReferenceError.missing }
                 return
             }
@@ -203,11 +247,11 @@ final class CaptureCoordinator: ObservableObject {
 
     /// Explicit Float actions never consult the crop preference or substitute
     /// the latest library photo. Record actual receipt for native handoff QA.
-    func receiveFloatIntentImage(_ image: UIImage) {
+    func receiveFloatIntentImage(_ image: UIImage, requires: ProFeature? = nil) {
         prioritizeExplicitInput()
         lastExternalImageSize = image.pixelSize
         CodDiagnosticLog.record("float intent received \(Int(image.pixelSize.width))x\(Int(image.pixelSize.height))")
-        floatImmediately(image: image, minimalUI: true, reusePreparedPlayback: false)
+        floatImmediately(image: image, minimalUI: true, reusePreparedPlayback: false, requires: requires)
     }
 
     @discardableResult
@@ -249,11 +293,21 @@ final class CaptureCoordinator: ObservableObject {
     }
 
     func prioritizeExplicitInput() {
-        cancelImagePreparation()
-        explicitInputID = UUID()
+        supersedeRequests()
         finishQuickRequest(success: false)
         try? quickHandoff.deferAutomaticStart()
+        linkHandoff.deferPending()
     }
+
+    /// Anything still loading for an earlier request is dropped when it
+    /// finishes. Work that suspends compares `explicitInputID` afterwards.
+    private func supersedeRequests() {
+        cancelImagePreparation()
+        explicitInputID = UUID()
+    }
+
+    /// Ends a loading state without hiding a newer request's progress.
+    private func finishWork() { isWorking = isAwaitingFloatResult || imagePreparationID != nil }
 
     func discardQuickShare() {
         do {
@@ -347,29 +401,33 @@ final class CaptureCoordinator: ObservableObject {
         origin: Snap.Origin = .shared,
         minimalUI: Bool = false,
         reusePreparedPlayback: Bool = true,
-        recordsHistory: Bool = true
+        recordsHistory: Bool = true,
+        requires: ProFeature? = nil
     ) {
+        supersedeRequests()
         prepareImage(image) { [weak self] normalized in
             self?.floatPreparedImage(normalized, origin: origin, minimalUI: minimalUI,
                                      reusePreparedPlayback: reusePreparedPlayback,
-                                     recordsHistory: recordsHistory)
+                                     recordsHistory: recordsHistory, requires: requires)
         }
     }
 
     private func floatPreparedImage(_ normalized: UIImage, origin: Snap.Origin,
                                     minimalUI: Bool, reusePreparedPlayback: Bool,
-                                    recordsHistory: Bool) {
+                                    recordsHistory: Bool, requires: ProFeature?) {
         pending = nil
         archivedCrops.removeAll()
         if minimalUI { floatOnlyLaunch = true }
         startFloating(
             normalized,
             dismissSelectionOnSuccess: false,
-            reusePreparedPlayback: reusePreparedPlayback
+            reusePreparedPlayback: reusePreparedPlayback,
+            requires: requires
         )
 
         if recordsHistory, pip.status != .unsupported {
-            archive(normalized, rect: CGRect(origin: .zero, size: normalized.pixelSize), origin: origin)
+            archive(normalized, rect: CGRect(origin: .zero, size: normalized.pixelSize), origin: origin,
+                    requires: requires)
         }
     }
 
@@ -405,15 +463,19 @@ final class CaptureCoordinator: ObservableObject {
         // Start AVKit warming while Photos is still fetching.
         pip.prewarm()
         if minimalUI { floatOnlyLaunch = true }
+        supersedeRequests()
+        let request = explicitInputID
         do {
             guard await waitForScreenshotSettle() else {
-                floatOnlyLaunch = false
+                if request == explicitInputID { floatOnlyLaunch = false }
                 return
             }
             let hit = try await PhotoLibraryService.latestScreenshot()
+            guard request == explicitInputID else { return }
             settings.lastSeenScreenshotID = hit.localIdentifier
             floatImmediately(image: hit.image, origin: .screenshot, minimalUI: minimalUI)
         } catch {
+            guard request == explicitInputID else { return }
             floatOnlyLaunch = false
             toast = .failure("Couldn't load screenshot", error.localizedDescription)
         }
@@ -427,23 +489,35 @@ final class CaptureCoordinator: ObservableObject {
 
     /// Restore an image for explicit user action, regardless of the configured
     /// arrival mode. Instant Float must not reopen PiP in a restoration loop.
-    func restoreFloatingSelection(_ image: UIImage, origin: Snap.Origin = .shared) {
-        cancelImagePreparation()
-        isAwaitingFloatResult = false
-        dismissSelectionOnFloatSuccess = false
+    func restoreFloatingSelection(_ image: UIImage, origin: Snap.Origin = .shared, requires: ProFeature? = nil) {
+        supersedeRequests()
+        // Hand over from a float that hasn't started yet: later status changes
+        // belong to it, so its loading state has to end here.
+        let isReplacingFloat = isAwaitingFloatResult && pip.status == .preparing
+        if isAwaitingFloatResult { finishFloatAttempt() }
+        if isReplacingFloat { pip.stop() }
         floatOnlyLaunch = false
         archivedCrops.removeAll()
-        pending = Pending(image: image, origin: origin)
+        pending = Pending(image: image, origin: origin, requires: requires)
+    }
+
+    /// Returning from Picture in Picture keeps what the image needed to float.
+    func restoreFromPictureInPicture(_ image: UIImage) {
+        restoreFloatingSelection(image, requires: floatingRequirement)
     }
 
     /// Pulls the newest item from the Screenshots album onto the crop surface.
     func captureLatestScreenshot(force: Bool = true) async {
+        // An automatic check gives way to anything asked for meanwhile.
+        if force { supersedeRequests() }
+        let request = explicitInputID
         do {
             // Give Photos time to commit a screenshot before asking which asset
             // is newest. Waiting after the fetch only delays an already-stale
             // result and defeats the setting's purpose.
             guard await waitForScreenshotSettle() else { return }
             let hit = try await PhotoLibraryService.latestScreenshot()
+            guard request == explicitInputID, force || (pending == nil && route == nil) else { return }
             if !force, hit.localIdentifier == settings.lastSeenScreenshotID { return }
             settings.lastSeenScreenshotID = hit.localIdentifier
             if force { restoreFloatingSelection(hit.image, origin: .screenshot) }
@@ -451,7 +525,7 @@ final class CaptureCoordinator: ObservableObject {
         } catch {
             // Checking on its own when Cod opens isn't a request. Only report
             // a failure the person asked for.
-            guard force else { return }
+            guard force, request == explicitInputID else { return }
             toast = .failure("Couldn't load screenshot", error.localizedDescription)
         }
     }
@@ -473,10 +547,14 @@ final class CaptureCoordinator: ObservableObject {
     func pasteFromClipboard() {
         if let data = UIPasteboard.general.data(forPasteboardType: UTType.gif.identifier), AnimatedImageImport.isAnimatedGIF(data) {
             prioritizeExplicitInput(); isWorking = true
+            let request = explicitInputID
             Task {
-                defer { isWorking = false }
-                do { route = .init(kind: .video(try await AnimatedImageImport.video(data))) }
-                catch { toast = .failure("Couldn't open animation", error.localizedDescription) }
+                defer { finishWork() }
+                do {
+                    let video = try await AnimatedImageImport.video(data)
+                    guard request == explicitInputID else { return }
+                    route = .init(kind: .video(video))
+                } catch { if request == explicitInputID { toast = .failure("Couldn't open animation", error.localizedDescription) } }
             }
             return
         }
@@ -489,7 +567,7 @@ final class CaptureCoordinator: ObservableObject {
     }
 
     func reopen(_ snap: Snap) {
-        cancelImagePreparation()
+        supersedeRequests()
         if snap.isVideo { reopenVideo(snap); return }
         guard let image = store.image(for: snap) else {
             toast = .failure("That capture is missing its image")
@@ -497,7 +575,7 @@ final class CaptureCoordinator: ObservableObject {
         }
         archivedCrops.removeAll()
         withAnimation(.easeOut(duration: 0.22)) {
-            pending = Pending(image: image, origin: snap.origin)
+            pending = Pending(image: image, origin: snap.origin, requires: snap.requiredFeature)
         }
     }
 
@@ -508,46 +586,51 @@ final class CaptureCoordinator: ObservableObject {
         image: UIImage,
         rect: CGRect,
         origin: Snap.Origin = .unknown,
-        dismiss: Bool = true
+        dismiss: Bool = true,
+        requires: ProFeature? = nil
     ) {
         // Floating keeps the crop surface only until the
         // system window confirms success, so a failed attempt is still usable.
         let keepSurface = action == .float
         if dismiss && !keepSurface { dismissSelection() }
 
-        Task { await perform(action, image: image, rect: rect, origin: origin) }
+        Task { await perform(action, image: image, rect: rect, origin: origin, requires: requires) }
     }
 
-    private func perform(_ action: SnapAction, image: UIImage, rect: CGRect?, origin: Snap.Origin) async {
+    private func perform(_ action: SnapAction, image: UIImage, rect: CGRect?, origin: Snap.Origin,
+                         requires: ProFeature?) async {
         switch action {
         case .copyImage:
             UIPasteboard.general.image = image
-            archive(image, rect: rect, origin: origin)
+            archive(image, rect: rect, origin: origin, requires: requires)
             toast = .success("Image copied")
             Haptics.success()
 
         case .copyText:
-            await copyText(from: image, rect: rect, origin: origin)
+            await copyText(from: image, rect: rect, origin: origin, requires: requires)
 
         case .save:
-            await save(image, rect: rect, origin: origin)
+            await save(image, rect: rect, origin: origin, requires: requires)
 
         case .share:
-            archive(image, rect: rect, origin: origin)
+            archive(image, rect: rect, origin: origin, requires: requires)
             route = Route(kind: .share([image]))
 
         case .float:
-            archive(image, rect: rect, origin: origin)
-            startFloating(image, dismissSelectionOnSuccess: true)
+            // The crop stays open behind the Pro screen, ready to float after.
+            if let requires, !unlocks(requires) { return }
+            supersedeRequests()
+            archive(image, rect: rect, origin: origin, requires: requires)
+            startFloating(image, dismissSelectionOnSuccess: true, requires: requires)
 
         case .qr:
-            await scanCodes(in: image, rect: rect, origin: origin)
+            await scanCodes(in: image, rect: rect, origin: origin, requires: requires)
 
         case .translate:
-            await translate(image, rect: rect, origin: origin)
+            await translate(image, rect: rect, origin: origin, requires: requires)
 
         case .annotate:
-            archive(image, rect: rect, origin: origin)
+            archive(image, rect: rect, origin: origin, requires: requires)
             route = Route(kind: .annotate(image))
 
         case .upload, .pin:
@@ -558,9 +641,9 @@ final class CaptureCoordinator: ObservableObject {
 
     // MARK: - Individual actions
 
-    private func copyText(from image: UIImage, rect: CGRect?, origin: Snap.Origin) async {
+    private func copyText(from image: UIImage, rect: CGRect?, origin: Snap.Origin, requires: ProFeature?) async {
         isWorking = true
-        defer { isWorking = false }
+        defer { finishWork() }
         do {
             let result = try await Recognizer.recognizeText(in: image)
             guard !result.isEmpty else {
@@ -569,7 +652,7 @@ final class CaptureCoordinator: ObservableObject {
                 return
             }
             UIPasteboard.general.string = result.text
-            archive(image, rect: rect, origin: origin, text: result.text)
+            archive(image, rect: rect, origin: origin, text: result.text, requires: requires)
             let preview = result.text.replacingOccurrences(of: "\n", with: " ")
             toast = .success("Text copied", String(preview.prefix(60)))
             Haptics.success()
@@ -578,13 +661,13 @@ final class CaptureCoordinator: ObservableObject {
         }
     }
 
-    private func save(_ image: UIImage, rect: CGRect?, origin: Snap.Origin) async {
+    private func save(_ image: UIImage, rect: CGRect?, origin: Snap.Origin, requires: ProFeature?) async {
         isWorking = true
-        defer { isWorking = false }
+        defer { finishWork() }
         do {
             let requestedAlbum = settings.saveToDedicatedAlbum ? settings.albumName : nil
             let destination = try await PhotoLibraryService.save(image, toAlbumNamed: requestedAlbum)
-            archive(image, rect: rect, origin: origin)
+            archive(image, rect: rect, origin: origin, requires: requires)
             switch destination {
             case let .album(name):
                 toast = .success("Saved to Photos", "Album: \(name)")
@@ -600,9 +683,9 @@ final class CaptureCoordinator: ObservableObject {
         }
     }
 
-    private func scanCodes(in image: UIImage, rect: CGRect?, origin: Snap.Origin) async {
+    private func scanCodes(in image: UIImage, rect: CGRect?, origin: Snap.Origin, requires: ProFeature?) async {
         isWorking = true
-        defer { isWorking = false }
+        defer { finishWork() }
         do {
             let hits = try await Recognizer.detectBarcodes(in: image)
             guard !hits.isEmpty else {
@@ -610,7 +693,7 @@ final class CaptureCoordinator: ObservableObject {
                 Haptics.warning()
                 return
             }
-            archive(image, rect: rect, origin: origin, barcodes: hits.map(\.payload))
+            archive(image, rect: rect, origin: origin, barcodes: hits.map(\.payload), requires: requires)
             route = Route(kind: .barcodes(hits))
             Haptics.success()
         } catch {
@@ -618,9 +701,9 @@ final class CaptureCoordinator: ObservableObject {
         }
     }
 
-    private func translate(_ image: UIImage, rect: CGRect?, origin: Snap.Origin) async {
+    private func translate(_ image: UIImage, rect: CGRect?, origin: Snap.Origin, requires: ProFeature?) async {
         isWorking = true
-        defer { isWorking = false }
+        defer { finishWork() }
         do {
             let result = try await Recognizer.recognizeText(in: image)
             guard !result.isEmpty else {
@@ -628,7 +711,7 @@ final class CaptureCoordinator: ObservableObject {
                 Haptics.warning()
                 return
             }
-            archive(image, rect: rect, origin: origin, text: result.text)
+            archive(image, rect: rect, origin: origin, text: result.text, requires: requires)
             route = Route(kind: .translate(result.text))
         } catch {
             toast = .failure("OCR failed", error.localizedDescription)
@@ -663,24 +746,38 @@ final class CaptureCoordinator: ObservableObject {
                 }
                 catch {
                     archivedVideoIDs.remove(reference.id)
+                    // Recents was cleared while the copy was being made.
+                    guard !(error is CancellationError) else { return }
                     toast = .failure("Video wasn't saved in Recents", error.localizedDescription)
                 }
             }
         }
     }
 
+    /// Remembers a speed chosen while a video floats, so replaying it from
+    /// Recents matches. The section only changes the next time it floats.
+    func videoSpeedDidChange(_ speed: Float, for reference: VideoReference) {
+        guard pip.videoReference?.id == reference.id else { return }
+        pip.setVideoSpeed(speed, for: reference.id)
+        reference.savedOptions.speed = speed
+        // A first save still in progress reads savedOptions when it finishes.
+        if let snapID = reference.snapID { store.setVideoOptions(reference.savedOptions, for: snapID) }
+    }
+
     func reopenVideo(_ snap: Snap, float: Bool = false) {
         guard let url = store.videoURL(for: snap) else { return }
+        prioritizeExplicitInput()
+        let request = explicitInputID
         Task {
             do {
                 let video = try await VideoReference.copy(from: url)
                 video.snapID = snap.id
                 video.savedOptions = snap.videoOptions
-                prioritizeExplicitInput()
+                guard request == explicitInputID else { return }
                 // Replaying a saved video must not create a duplicate history item.
                 archivedVideoIDs.insert(video.id)
                 route = .init(kind: .video(video, autoFloat: float))
-            } catch { toast = .failure("Couldn't open video", error.localizedDescription) }
+            } catch { if request == explicitInputID { toast = .failure("Couldn't open video", error.localizedDescription) } }
         }
     }
 
@@ -714,8 +811,9 @@ final class CaptureCoordinator: ObservableObject {
             guard unlocks(.video) else { return }
             reopenVideo(snap, float: true)
         } else if let image = store.image(for: snap) {
+            if let feature = snap.requiredFeature, !unlocks(feature) { return }
             floatImmediately(image: image, origin: snap.origin, minimalUI: true,
-                             reusePreparedPlayback: false, recordsHistory: false)
+                             reusePreparedPlayback: false, recordsHistory: false, requires: snap.requiredFeature)
         } else { return }
         store.touch(snap.id)
     }
@@ -729,16 +827,23 @@ final class CaptureCoordinator: ObservableObject {
             return
         }
         let pages = document.pages
-        Task {
-            guard let names = try? await Task.detached(priority: .utility, operation: {
-                try Slideshow.storePages(pages)
+        let name = document.name
+        let clearCount = recents.clearCount
+        documentSave = Task {
+            guard let staged = try? await Task.detached(priority: .utility, operation: {
+                try Slideshow.stagePages(pages)
             }).value else { return }
+            // Recents was cleared while the pages were being written.
+            guard clearCount == recents.clearCount else { staged.discard(); return }
+            guard let names = try? staged.publish() else { return }
             var stored = configuration
-            stored.text = document.name
+            stored.text = name
             stored.documentPages = names
-            RecentFloats.shared.record(stored)
+            recents.record(stored)
         }
     }
+    private(set) var documentSave: Task<Void, Never>?
+    private var recents: RecentFloats { .shared }
 
     /// Rebuilds a stored auto-scroll document for floating again.
     static func document(for configuration: FloatingToolConfiguration) -> ScrollingReference? {
@@ -751,6 +856,8 @@ final class CaptureCoordinator: ObservableObject {
     func floatRecent(_ configuration: FloatingToolConfiguration) {
         var config = configuration
         config.interfaceStyle = currentInterfaceStyle
+        prioritizeExplicitInput()
+        let request = explicitInputID
         if config.kind == .document {
             guard let document = Self.document(for: config) else {
                 toast = .failure("Couldn't float this document", "Its pages are no longer stored. Open the file again.")
@@ -762,17 +869,20 @@ final class CaptureCoordinator: ObservableObject {
         }
         if config.hasTimerAlarm {
             Task {
-                do { try await FloatingTimerAlarms.shared.authorize(); floatTool(.init(configuration: config)) }
-                catch { toast = .failure("Couldn't start alarm timer", error.localizedDescription) }
+                do {
+                    try await FloatingTimerAlarms.shared.authorize()
+                    guard request == explicitInputID else { return }
+                    floatTool(.init(configuration: config))
+                } catch { if request == explicitInputID { toast = .failure("Couldn't start alarm timer", error.localizedDescription) } }
             }
         } else { floatTool(.init(configuration: config)) }
     }
 
-    /// Stores picked images and opens the Image Set editor.
-    func openImageSet(_ images: [UIImage]) {
+    /// Opens the Image Set editor for pictures that are already prepared.
+    func openImageSet(_ slides: Slideshow.Staged) {
         do {
             var config = FloatingToolConfiguration(kind: .slideshow)
-            config.slideNames = try Slideshow.store(images)
+            config.slideNames = try slides.publish()
             prioritizeExplicitInput()
             floatOnlyLaunch = false
             route = .init(kind: .editor(config))
@@ -789,8 +899,10 @@ final class CaptureCoordinator: ObservableObject {
     private func startFloating(
         _ image: UIImage,
         dismissSelectionOnSuccess: Bool,
-        reusePreparedPlayback: Bool = true
+        reusePreparedPlayback: Bool = true,
+        requires: ProFeature? = nil
     ) {
+        floatingRequirement = requires
         isAwaitingFloatResult = true
         self.dismissSelectionOnFloatSuccess = dismissSelectionOnSuccess
         isWorking = true
@@ -850,7 +962,8 @@ final class CaptureCoordinator: ObservableObject {
         rect: CGRect?,
         origin: Snap.Origin,
         text: String? = nil,
-        barcodes: [String] = []
+        barcodes: [String] = [],
+        requires: ProFeature? = nil
     ) {
         guard settings.historyLimit != .off, let rect else { return }
 
@@ -863,7 +976,8 @@ final class CaptureCoordinator: ObservableObject {
             return
         }
 
-        let snap = store.add(image: image, origin: origin, recognizedText: text, barcodes: barcodes)
+        let snap = store.add(image: image, origin: origin, recognizedText: text, barcodes: barcodes,
+                             requiredFeature: requires)
         archivedCrops[key] = snap.id
     }
 }

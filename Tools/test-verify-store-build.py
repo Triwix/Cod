@@ -138,6 +138,56 @@ class StoreVerifierTests(unittest.TestCase):
             path.write_bytes(plistlib.dumps(info))
             self.assert_rejected()
 
+    def test_missing_web_video_script_is_rejected(self):
+        (self.app / "content.js").unlink()
+        self.assert_rejected("Missing web video script in the app")
+
+    def test_web_video_scripts_must_match(self):
+        script = self.app / "content.js"
+        script.write_text(script.read_text() + "\n// changed\n")
+        self.assert_rejected("different copies of content.js")
+
+    def test_each_safari_extension_file_is_required(self):
+        for name in ["manifest.json", "popup.html", "popup.js"]:
+            with self.subTest(name=name):
+                path = self.app / "PlugIns" / "CodSafari.appex" / name
+                original = path.read_bytes()
+                path.unlink()
+                self.assert_rejected(f"Missing Safari extension file: {name}")
+                path.write_bytes(original)
+
+    def test_each_privacy_declaration_is_required(self):
+        cases = [(self.app, name) for name in ["UserDefaults", "SystemBootTime", "DiskSpace"]]
+        cases.append((self.app / "PlugIns" / "CodShare.appex", "UserDefaults"))
+        for bundle, name in cases:
+            with self.subTest(bundle=bundle.name, name=name):
+                path = bundle / "PrivacyInfo.xcprivacy"
+                original = path.read_bytes()
+                manifest = plistlib.loads(original)
+                category = f"NSPrivacyAccessedAPICategory{name}"
+                manifest["NSPrivacyAccessedAPITypes"] = [
+                    entry for entry in manifest["NSPrivacyAccessedAPITypes"]
+                    if entry["NSPrivacyAccessedAPIType"] != category]
+                path.write_bytes(plistlib.dumps(manifest))
+                self.assert_rejected(f": {name} ")
+                path.write_bytes(original)
+
+    def test_a_reason_must_belong_to_its_own_category(self):
+        path = self.app / "PrivacyInfo.xcprivacy"
+        manifest = plistlib.loads(path.read_bytes())
+        entries = {e["NSPrivacyAccessedAPIType"]: e for e in manifest["NSPrivacyAccessedAPITypes"]}
+        entries["NSPrivacyAccessedAPICategoryDiskSpace"]["NSPrivacyAccessedAPITypeReasons"] = ["CA92.1"]
+        path.write_bytes(plistlib.dumps(manifest))
+        self.assert_rejected("DiskSpace 85F4.1")
+
+    def test_privacy_declarations_can_be_in_any_order(self):
+        path = self.app / "PrivacyInfo.xcprivacy"
+        manifest = plistlib.loads(path.read_bytes())
+        manifest["NSPrivacyAccessedAPITypes"].reverse()
+        path.write_bytes(plistlib.dumps(manifest))
+        code, output = self.audit()
+        self.assertEqual(code, 0, output)
+
     def test_source_guard_rejects_short_markers_that_swift_may_inline(self):
         root = self.directory / "Source"
         tools = root / "Tools"

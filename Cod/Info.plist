@@ -118,7 +118,7 @@
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Cod saves your cropped snippets back to Photos, optionally into its own album.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Cod reads screenshots you allow so the latest-screenshot control and actions can float or crop them.</string>
+	<string>Cod reads screenshots you allow so it can crop or float your latest one, from a control or Shortcut or when you come back to Cod.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>

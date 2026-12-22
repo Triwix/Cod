@@ -129,6 +129,8 @@ final class WebVideoModel: NSObject, ObservableObject, WKNavigationDelegate {
   @Published var canGoForward = false
   @Published var error: String?
   private var observations: [NSKeyValueObservation] = []
+  /// The Float tap still waiting for the page's answer.
+  private(set) var floatRequest: UUID?
 
   override init() {
     let configuration = WKWebViewConfiguration()
@@ -165,10 +167,67 @@ final class WebVideoModel: NSObject, ObservableObject, WKNavigationDelegate {
 
   func load(_ url: URL) {
     error = nil
+    floatRequest = nil
     self.url = url
     RecentLinks.shared.record(url)
     webView.load(URLRequest(url: url))
   }
+
+  /// What came of a tap on Float. The raw values are the script's answers.
+  enum FloatOutcome: String {
+    case ok, none, embedded, unsupported, blocked, unconfirmed
+
+    var message: String? {
+      switch self {
+      case .ok: return nil
+      case .none: return "No video found on this page yet. Start the video, then tap Float."
+      case .embedded:
+        return "This video is in an embedded player. Start it, then tap the Float button on the video."
+      case .unsupported: return "This video can't float."
+      case .blocked:
+        return "This site didn't allow the video to float. Try the Float button on the video, or the video's own Picture in Picture button."
+      case .unconfirmed:
+        return "If the video isn't floating, try the Float button on the video, or the video's own Picture in Picture button."
+      }
+    }
+
+    init(_ result: Result<Any, Error>) {
+      guard case .success(let value) = result else { self = .blocked; return }
+      self = (value as? String).flatMap(FloatOutcome.init) ?? .unconfirmed
+    }
+  }
+
+  /// The body of an async function, as `callAsyncJavaScript` expects: its own
+  /// `return` is the answer.
+  static let floatScript = """
+    const area = (element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.width * rect.height;
+    };
+    const canFloat = (video) => typeof video.requestPictureInPicture === 'function'
+      || typeof video.webkitSetPresentationMode === 'function';
+    const videos = [...document.querySelectorAll('video')].sort((a, b) => area(b) - area(a));
+    if (!videos.length) {
+      const frames = [...document.querySelectorAll('iframe')];
+      return frames.some((frame) => area(frame) >= 200 * 110) ? 'embedded' : 'none';
+    }
+    const video = videos.find(canFloat);
+    if (!video) return 'unsupported';
+    if (video.disablePictureInPicture) video.disablePictureInPicture = false;
+    if (video.paused) { try { await video.play(); } catch (_) {} }
+    try {
+      if (typeof video.requestPictureInPicture === 'function') {
+        await video.requestPictureInPicture();
+        return 'ok';
+      }
+      video.webkitSetPresentationMode('picture-in-picture');
+    } catch (_) { return 'blocked'; }
+    for (let i = 0; i < 10; i++) {
+      if (video.webkitPresentationMode === 'picture-in-picture') return 'ok';
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return 'unconfirmed';
+    """
 
   /// Floats the largest video on the page. WebKit runs app-evaluated scripts
   /// as a user action, which video playback and Picture in Picture require
@@ -176,35 +235,22 @@ final class WebVideoModel: NSObject, ObservableObject, WKNavigationDelegate {
   func floatLargestVideo() {
     // The page the video is on now, which may not be the one first opened.
     if let current = webView.url { RecentLinks.shared.record(current, title: webView.title ?? "") }
-    let script = """
-      (async () => {
-        const videos = [...document.querySelectorAll('video')];
-        const video = videos.sort((a, b) => {
-          const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
-          return rb.width * rb.height - ra.width * ra.height;
-        })[0];
-        if (!video) return 'none';
-        if (video.disablePictureInPicture) video.disablePictureInPicture = false;
-        if (video.paused) { try { await video.play(); } catch (_) {} }
-        if (typeof video.requestPictureInPicture === 'function') { await video.requestPictureInPicture(); }
-        else if (typeof video.webkitSetPresentationMode === 'function') { video.webkitSetPresentationMode('picture-in-picture'); }
-        else { return 'unsupported'; }
-        return 'ok';
-      })()
-      """
-    webView.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) { [weak self] result in
+    let request = UUID()
+    floatRequest = request
+    webView.callAsyncJavaScript(Self.floatScript, arguments: [:], in: nil, in: .page) { [weak self] result in
       Task { @MainActor in
-        switch result {
-        case .success(let value as String) where value == "none":
-          self?.error = "No video found on this page yet. Start the video, then tap Float."
-        case .success(let value as String) where value == "unsupported":
-          self?.error = "This video can't float."
-        case .failure:
-          self?.error = "This site didn't allow the video to float. Try the Float button on the video, or the video's own Picture in Picture button."
-        default:
-          self?.error = nil
-        }
+        // Another page or a newer tap has taken over.
+        guard let self, self.floatRequest == request else { return }
+        self.floatRequest = nil
+        self.error = FloatOutcome(result).message
       }
+    }
+  }
+
+  nonisolated func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+    Task { @MainActor in
+      self.floatRequest = nil
+      self.error = nil
     }
   }
 

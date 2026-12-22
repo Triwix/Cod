@@ -8,8 +8,14 @@ struct FloatingTextView: View {
     let warning: String?
   }
   let savedReference: SavedReference?
-  private let loadsDraft: Bool
+  /// True only for the plain Text editor, which owns the stored draft.
+  /// Imported, saved and recent text never writes to it unasked.
+  private let ownsDraft: Bool
+  /// Keeps its own countdown setting instead of the last-used one.
+  private let hasOwnSettings: Bool
   private let recognizesInitially: Bool
+  /// Says when a long file was only partly read.
+  private let importNote: String?
   @EnvironmentObject private var coordinator: CaptureCoordinator
   @Environment(\.dismiss) private var dismiss
   @Environment(\.colorScheme) private var colorScheme
@@ -36,18 +42,32 @@ struct FloatingTextView: View {
   @AppStorage("cod.tools.referencePrompter") private var storedPrompter = false
   @AppStorage("cod.tools.prompterCountdown") private var countdown = true
   @AppStorage("cod.tools.prompterDelay") private var delay = 3
+  /// The latest edit to imported or saved text that wasn't kept anywhere else.
+  @AppStorage(Self.unsavedEditKey) private var unsavedEdit = ""
+  /// The text as it was opened or last kept.
+  @State private var keptText: String
+  @State private var confirmsReplacingDraft = false
+  @State private var savedAsDraft = false
+
+  static let unsavedEditKey = "cod.tools.unsavedTextEdit"
 
   init(
     initialText: String = "", savedReference: SavedReference? = nil, originalImage: UIImage? = nil,
     recognizedOriginalText: String? = nil, teleprompter: Bool = false,
     keepImageLayout: Bool = false,
-    recognizeInitially: Bool = false
+    recognizeInitially: Bool = false,
+    recent: FloatingToolConfiguration? = nil,
+    importNote: String? = nil
   ) {
+    self.importNote = importNote
     self.savedReference = savedReference
-    loadsDraft = savedReference == nil && originalImage == nil && initialText.isEmpty
+    ownsDraft = savedReference == nil && originalImage == nil && initialText.isEmpty && recent == nil
+    hasOwnSettings = savedReference?.tool != nil || recent != nil
     recognizesInitially = recognizeInitially
-    _draft = State(
-      initialValue: .init(text: initialText, saved: savedReference, teleprompter: teleprompter))
+    let draft = TextReferenceDraft(
+      text: initialText, saved: savedReference, teleprompter: teleprompter, recent: recent)
+    _draft = State(initialValue: draft)
+    _keptText = State(initialValue: draft.configuration.text)
     _originalImage = State(initialValue: originalImage)
     _recognizedOriginalText = State(initialValue: recognizedOriginalText)
     _keepImageLayout = State(initialValue: keepImageLayout)
@@ -65,6 +85,10 @@ struct FloatingTextView: View {
             image: preview,
             label: draft.teleprompterEnabled ? "Tool preview" : "Floating text preview")
         }
+      }
+      if let importNote {
+        Label(importNote, systemImage: "scissors").font(.footnote).foregroundStyle(.secondary)
+          .accessibilityIdentifier("text-import-note")
       }
       if readingPhoto { ProgressView("Preparing photo text…") }
       if let validation { Text(validation).foregroundStyle(.secondary) }
@@ -126,11 +150,26 @@ struct FloatingTextView: View {
             .accessibilityIdentifier("clear-text")
             .frame(minHeight: 44)
           }
-          if !legacyDrafts.isEmpty {
+          if !earlierDrafts.isEmpty {
             Menu("Earlier drafts") {
-              ForEach(legacyDrafts, id: \.name) { item in
+              ForEach(earlierDrafts, id: \.name) { item in
                 Button(item.name) { previousDraft = item.text }
               }
+            }
+            .accessibilityIdentifier("earlier-drafts")
+          }
+          if !ownsDraft {
+            Button("Keep as My Draft", systemImage: "square.and.pencil") {
+              let current = storedDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+              if current.isEmpty || storedDraft == draft.configuration.text { keepAsDraft() }
+              else { confirmsReplacingDraft = true }
+            }
+            .disabled(draft.configuration.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+              || draft.configuration.text.count > 20_000)
+            .accessibilityIdentifier("keep-as-draft")
+            if savedAsDraft, storedDraft == draft.configuration.text {
+              Text("Kept. It opens next time you choose Text & Teleprompter.")
+                .font(.caption).foregroundStyle(.secondary)
             }
           }
           Text(
@@ -198,7 +237,8 @@ struct FloatingTextView: View {
         }
       }
       SavedReferenceSaveSection(
-        name: savedReference?.name ?? "", id: savedReference?.id, original: originalImage
+        name: savedReference?.name ?? "", id: savedReference?.id, original: originalImage,
+        onSave: { markKept() }
       ) { name, id in
         draft.saved(name: name, id: id, originalFilename: savedReference?.originalFilename)
       }.disabled(usesImageLayout)
@@ -227,6 +267,12 @@ struct FloatingTextView: View {
       }
     }
     .confirmationDialog(
+      "Replace your unfinished draft in Text & Teleprompter with this text?",
+      isPresented: $confirmsReplacingDraft, titleVisibility: .visible
+    ) {
+      Button("Replace Draft", role: .destructive) { keepAsDraft() }
+    }
+    .confirmationDialog(
       "Replace the text and source photo in this editor?",
       isPresented: Binding(get: { pendingPhoto != nil }, set: { if !$0 { pendingPhoto = nil } }),
       titleVisibility: .visible
@@ -249,16 +295,17 @@ struct FloatingTextView: View {
     .task {
       guard !loaded else { return }
       loaded = true
-      if loadsDraft {
-        if !migratedDraft {
-          storedDraft = legacyText.isEmpty ? legacyScript : legacyText
-          storedPrompter = legacyText.isEmpty && !legacyScript.isEmpty
-          migratedDraft = true
-        }
+      // Every editor migrates first, since any of them can replace the draft.
+      if !migratedDraft {
+        storedDraft = legacyText.isEmpty ? legacyScript : legacyText
+        storedPrompter = legacyText.isEmpty && !legacyScript.isEmpty
+        migratedDraft = true
+      }
+      if ownsDraft {
         draft.configuration.text = storedDraft
         draft.teleprompterEnabled = storedPrompter
       }
-      if savedReference?.tool == nil {
+      if !hasOwnSettings {
         draft.configuration.prompterCountdownEnabled = countdown
         draft.configuration.prompterCountdownSeconds = delay
       }
@@ -288,11 +335,19 @@ struct FloatingTextView: View {
     }
     .onChange(of: draft) { _, value in
       if loaded, value.configuration.text.count <= 20_000 {
-        storedDraft = value.configuration.text
-        storedPrompter = value.teleprompterEnabled
+        if ownsDraft {
+          storedDraft = value.configuration.text
+          storedPrompter = value.teleprompterEnabled
+        } else if value.configuration.text != keptText,
+          !value.configuration.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
+          unsavedEdit = value.configuration.text
+        }
       }
-      countdown = value.configuration.prompterCountdownEnabled
-      delay = value.configuration.prompterCountdownSeconds
+      if !hasOwnSettings {
+        countdown = value.configuration.prompterCountdownEnabled
+        delay = value.configuration.prompterCountdownSeconds
+      }
       updatePreview()
     }
     .onChange(of: keepImageLayout) { _, _ in
@@ -315,9 +370,20 @@ struct FloatingTextView: View {
     return UserDefaults.standard.bool(forKey: "cod.tools.didSeedScript")
       && text == FloatingToolConfiguration.exampleScript ? "" : text
   }
-  private var legacyDrafts: [(name: String, text: String)] {
-    [("Previous text draft", legacyText), ("Previous script draft", legacyScript)]
+  private var earlierDrafts: [(name: String, text: String)] {
+    [("Unsaved edit", unsavedEdit), ("Previous text draft", legacyText), ("Previous script draft", legacyScript)]
       .filter { !$0.1.isEmpty && $0.1 != draft.configuration.text }
+  }
+  private func keepAsDraft() {
+    storedDraft = draft.configuration.text
+    storedPrompter = draft.teleprompterEnabled
+    savedAsDraft = true
+    markKept()
+  }
+  /// The current text now lives somewhere else, so it isn't an unsaved edit.
+  private func markKept() {
+    keptText = draft.configuration.text
+    if unsavedEdit == keptText { unsavedEdit = "" }
   }
   private func prepareImage() {
     imageScroll = nil
@@ -378,6 +444,8 @@ struct FloatingTextView: View {
       let created = FloatingToolSession(configuration: draft.prepared(for: style))
       session = created
       coordinator.floatTool(created)
+      // Recents keeps the whole script once it floats.
+      if coordinator.pro.isPro { markKept() }
     } else {
       guard coordinator.unlocks(.textCards) else { return }
       dismiss()
@@ -406,7 +474,12 @@ struct FloatingTextView: View {
   private func apply(_ photo: ImportedPhoto) {
     originalImage = photo.image
     recognizedOriginalText = photo.text
-    if let text = photo.text { draft.configuration.text = RecognizedReferenceText.reflow(text) }
+    if let text = photo.text {
+      let recognized = RecognizedReferenceText.reflow(text)
+      // Text just read from a photo isn't an edit; the photo can be read again.
+      keptText = recognized
+      draft.configuration.text = recognized
+    }
     errorMessage = photo.warning
     prepareImage()
     updatePreview()

@@ -153,6 +153,28 @@ final class ProTests: XCTestCase {
     XCTAssertEqual(defaults.string(forKey: "cod.pro.lastAccess"), "free")
   }
 
+  /// The local products themselves, read without StoreKit, so a missing or
+  /// renamed product fails here even where the test service can't run.
+  func testLocalStoreConfigurationHasEveryPlanAndTrial() throws {
+    let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "CodPro", withExtension: "storekit"))
+    let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    let products = try XCTUnwrap(root["products"] as? [[String: Any]])
+    let lifetime = try XCTUnwrap(products.first { $0["productID"] as? String == ProPlan.lifetime.productID })
+    XCTAssertEqual(lifetime["type"] as? String, "NonConsumable")
+    let groups = try XCTUnwrap(root["subscriptionGroups"] as? [[String: Any]])
+    XCTAssertEqual(groups.count, 1, "Both subscriptions share one group")
+    let subscriptions = try XCTUnwrap(groups.first?["subscriptions"] as? [[String: Any]])
+    XCTAssertEqual(subscriptions.count, 2)
+    for (plan, period) in [(ProPlan.yearly, "P1Y"), (.monthly, "P1M")] {
+      let product = try XCTUnwrap(
+        subscriptions.first { $0["productID"] as? String == plan.productID }, "Missing \(plan.productID)")
+      XCTAssertEqual(product["recurringSubscriptionPeriod"] as? String, period)
+      let offer = try XCTUnwrap(product["introductoryOffer"] as? [String: Any], "\(plan) needs its trial")
+      XCTAssertEqual(offer["paymentMode"] as? String, "free")
+      XCTAssertEqual(offer["subscriptionPeriod"] as? String, "P1W")
+    }
+  }
+
   // MARK: Helpers
 
   /// A local StoreKit session, or a skip when this simulator can't run one.
@@ -163,10 +185,13 @@ final class ProTests: XCTestCase {
     session.resetToDefaultState()
     session.disableDialogs = true
     session.clearTransactions()
-    let probe = try? await Product.products(for: [ProPlan.lifetime.productID])
-    if probe?.isEmpty ?? true {
+    // Skip only when the service answers for no product at all. If it knows
+    // some and not others, the products are wrong and the test should fail.
+    let found = (try? await Product.products(for: ProPlan.allCases.map(\.productID))) ?? []
+    if found.isEmpty {
       throw XCTSkip("This simulator can't run local StoreKit tests. Run them on an iPhone or a newer simulator runtime.")
     }
+    XCTAssertEqual(Set(found.map(\.id)), Set(ProPlan.allCases.map(\.productID)))
     return session
   }
 

@@ -17,7 +17,7 @@ final class LiveFloatSource: NSObject, AVPictureInPictureSampleBufferPlaybackDel
   private var timebase: CMTimebase?
   private var didStop = false
   private var lastFrameKey: Int?
-  private var samplesSystem = false
+  private var systemUse: UUID?
   nonisolated private let playbackState: ToolPlaybackFlag
 
   init(session: FloatingToolSession) {
@@ -51,9 +51,8 @@ final class LiveFloatSource: NSObject, AVPictureInPictureSampleBufferPlaybackDel
 
   func start() throws {
     try session.configuration.validate()
-    if session.configuration.kind.samplesSystem, !samplesSystem {
-      samplesSystem = true
-      SystemMetricsSampler.shared.start(includeSpeed: session.configuration.kind == .speedometer)
+    if session.configuration.kind.samplesSystem, systemUse == nil {
+      systemUse = SystemMetricsSampler.shared.begin(.init(session.configuration, isFloating: true))
     }
     try enqueueFrame()
     playbackState.setPaused(!session.isPlaying)
@@ -90,9 +89,9 @@ final class LiveFloatSource: NSObject, AVPictureInPictureSampleBufferPlaybackDel
 
   func stop(preservingTimer: Bool = false) {
     didStop = true
-    if samplesSystem {
-      samplesSystem = false
-      SystemMetricsSampler.shared.stop(includeSpeed: session.configuration.kind == .speedometer)
+    if let systemUse {
+      self.systemUse = nil
+      SystemMetricsSampler.shared.end(systemUse)
     }
     nativePlaybackIsActive = false
     renderTask?.cancel()

@@ -122,7 +122,7 @@ final class PiPPinController: NSObject, ObservableObject {
     func setVideoSound(_ enabled: Bool, for id: UUID) {
         guard videoReference?.id == id else { return }
         videoSound = enabled
-        player?.isMuted = !enabled
+        videoPlayback?.setSound(enabled)
     }
 
     func setVideoRepeats(_ enabled: Bool, for id: UUID) {
@@ -400,9 +400,13 @@ final class PiPPinController: NSObject, ObservableObject {
             guard !Task.isCancelled, preparationID == requestID else { return }
             // Prepare the first frame, then hold the video at its beginning
             // while AVKit opens. A short clip mustn't finish during setup.
-            queue.pause()
-            await queue.seek(to: playback.startTime, toleranceBefore: .zero, toleranceAfter: .zero)
+            let isCued = await playback.cueStart()
             guard !Task.isCancelled, preparationID == requestID else { return }
+            guard isCued else {
+                status = .failed("Cod couldn't open this video at its starting point. Try again.")
+                teardown(keepStatus: true)
+                return
+            }
             makeController()
             startWhenPossible()
         }

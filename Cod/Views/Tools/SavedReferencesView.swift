@@ -6,15 +6,17 @@ struct SavedReferenceSaveSection: View {
   @State private var saved = false
   @State private var error: String?
   let original: UIImage?
+  let onSave: () -> Void
   let makeReference: (String, UUID) -> SavedReference
   init(
-    name: String, id: UUID?, original: UIImage? = nil,
+    name: String, id: UUID?, original: UIImage? = nil, onSave: @escaping () -> Void = {},
     makeReference: @escaping (String, UUID) -> SavedReference
   ) {
     _name = State(initialValue: name)
     _id = State(initialValue: id ?? UUID())
     _saved = State(initialValue: id != nil)
     self.original = original
+    self.onSave = onSave
     self.makeReference = makeReference
   }
   var body: some View {
@@ -25,6 +27,7 @@ struct SavedReferenceSaveSection: View {
           _ = try SavedReferenceStore.shared.save(makeReference(name, id), original: original, replacingExisting: saved)
           saved = true
           error = nil
+          onSave()
         } catch { self.error = error.localizedDescription }
       }.accessibilityIdentifier("save-reference")
         .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

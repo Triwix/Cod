@@ -55,6 +55,9 @@ struct Snap: Identifiable, Codable, Hashable {
     var videoSpeed: Float? = nil
     var videoSectionStart: Double? = nil
     var videoSectionEnd: Double? = nil
+    /// The Pro feature floating this image needs, by name, for a crop that
+    /// came from a PDF page. Added in build 38.
+    var requiredFeatureName: String? = nil
     var isVideo: Bool { videoExtension != nil }
     var videoFilename: String? {
         guard let ext = videoExtension, ["mp4", "mov", "m4v"].contains(ext) else { return nil }

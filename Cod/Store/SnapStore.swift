@@ -123,6 +123,7 @@ final class SnapStore: ObservableObject {
         origin: Snap.Origin,
         recognizedText: String? = nil,
         barcodes: [String] = [],
+        requiredFeature: ProFeature? = nil,
         limit: HistoryLimit = AppSettings.shared.historyLimit
     ) -> Snap {
         var snap = Snap(
@@ -132,6 +133,7 @@ final class SnapStore: ObservableObject {
         )
         snap.recognizedText = recognizedText
         snap.barcodes = barcodes
+        snap.requiredFeature = requiredFeature
 
         guard !indexNeedsRecovery else { return snap }
 
@@ -341,6 +343,7 @@ final class SnapStore: ObservableObject {
         do {
             try SavedReferenceCatalog.publishFavorites(entries)
             lastPublishedFavorites = entries
+            ShortcutNames.refresh()
             WidgetCenter.shared.reloadAllTimelines()
             if #available(iOS 18.0, *) { ControlCenter.shared.reloadAllControls() }
         } catch { CodDiagnosticLog.record("Couldn't refresh favorite controls: \(error.localizedDescription)") }

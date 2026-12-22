@@ -7,6 +7,14 @@ Design inspiration: the Snapper jailbreak tweak. This credits the inspiration,
 not an affiliation or endorsement. Cod uses documented Apple APIs on standard iOS.
 Keep this development credit separate from App Store branding and listing copy.
 
+## Audit fixes · 1.0 (38)
+
+Fixes all 27 findings of the build 37 audit. Damaged saves no longer hide or
+delete good ones, Clear Recents and Delete Everything remove the same things in
+Recents and Settings, scripts reopen with their own text without touching your
+draft, floating any part of a PDF page needs Pro, and closing a timer always
+cancels its alarm. See [build-38 notes](docs/audit-fixes-38.md).
+
 ## Shortcuts actions and remembered playback · 1.0 (37)
 
 Floating a video from Recents keeps its speed and section. Translations have a

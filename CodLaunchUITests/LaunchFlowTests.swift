@@ -107,8 +107,8 @@ final class LaunchFlowTests: XCTestCase {
         for _ in 0..<3 where !limit.isHittable { cod.swipeDown() }
         limit.tap()
         cod.buttons["Off"].tap()
-        XCTAssertTrue(cod.staticTexts["Remove older saved images?"].waitForExistence(timeout: 5))
-        dismissConfirmation(titled: "Remove older saved images?")
+        XCTAssertTrue(cod.staticTexts["Remove older saved history?"].waitForExistence(timeout: 5))
+        dismissConfirmation(titled: "Remove older saved history?")
 
         let library = tab("Recents")
         if !library.isHittable {
@@ -256,8 +256,11 @@ final class LaunchFlowTests: XCTestCase {
         if toggle.value as? String != expectedValue {
             // SwiftUI can expose both a labeled row and its native switch.
             let control = toggle.switches.firstMatch
-            if control.exists { control.tap() }
-            else { toggle.tap() }
+            let target = control.exists ? control : toggle
+            target.tap()
+            // A busy simulator can drop one tap. Try once more if it did.
+            let changed = XCTNSPredicateExpectation(predicate: hasExpectedValue, object: toggle)
+            if XCTWaiter.wait(for: [changed], timeout: 3) != .completed { target.tap() }
         }
         let settled = XCTNSPredicateExpectation(predicate: hasExpectedValue, object: toggle)
         XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 5), .completed, cod.debugDescription)

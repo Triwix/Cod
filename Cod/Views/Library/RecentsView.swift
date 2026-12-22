@@ -40,7 +40,7 @@ struct RecentsView: View {
                 }
                 if settings.historyLimit == .off {
                     Section {
-                        Text("Image and video history is off, so only starred items and tools are kept.")
+                        Text("Image, video and web link history is off, so only starred items and tools are kept.")
                             .font(.footnote).foregroundStyle(.secondary)
                         enableHistory
                     }
@@ -90,7 +90,7 @@ struct RecentsView: View {
             .navigationTitle("Recents")
             .searchable(text: $query, prompt: "Search recents and recognized text")
             .toolbar {
-                if hasAnything || !savedReferences.items.isEmpty || savedReferences.loadError != nil || store.storageIssue != nil {
+                if cleaner.hasAnything {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Button(role: .destructive) { confirmClear = true } label: {
@@ -106,16 +106,14 @@ struct RecentsView: View {
             }
             .confirmationDialog("Clear Recents?", isPresented: $confirmClear, titleVisibility: .visible) {
                 Button("Clear Recents, Keep Starred", role: .destructive) {
-                    store.clearHistory()
-                    tools.clearUnstarred()
-                    links.clearUnstarred()
+                    cleaner.clearRecents(inUse: coordinator.pip.toolSession?.configuration)
                 }
                 Button("Delete Everything, Including Starred", role: .destructive) {
-                    do { try SavedReferenceStore.shared.clear(); store.clear(); tools.clear(); links.clear() }
+                    do { try cleaner.deleteEverything(inUse: coordinator.pip.toolSession?.configuration) }
                     catch { coordinator.toast = .failure("Couldn't clear saved cards", error.localizedDescription) }
                 }
             } message: {
-                Text("Clear Recents keeps starred items and saved cards. Delete Everything also removes starred items, saved cards and presets. Originals in Photos or Files aren't deleted.")
+                Text("Clear Recents removes images, videos, tools, scripts, documents and web links. It keeps starred items and saved cards. Delete Everything also removes starred items, saved cards, presets and web links. Originals in Photos or Files aren't deleted.")
             }
             .sheet(item: $detail) { snap in
                 SnapDetailView(snap: snap)
@@ -124,6 +122,8 @@ struct RecentsView: View {
             }
         }
     }
+
+    private var cleaner: RecentsCleaner { RecentsCleaner(snaps: store) }
 
     private var hasAnything: Bool { !store.snaps.isEmpty || !tools.items.isEmpty || !links.items.isEmpty }
 
@@ -417,10 +417,13 @@ struct SnapDetailView: View {
                             NavigationLink("Use in Text") { ReadableImageView(image: image) }.buttonStyle(.bordered)
                         }
                         Button {
+                            // The Pro screen opens over the list, not over this sheet.
                             dismiss()
+                            if let feature = snap.requiredFeature, !coordinator.unlocks(feature) { return }
                             if snap.isVideo { coordinator.reopenVideo(snap, float: true) }
                             else { coordinator.floatImmediately(
-                                image: image, origin: snap.origin, minimalUI: true, reusePreparedPlayback: false)
+                                image: image, origin: snap.origin, minimalUI: true, reusePreparedPlayback: false,
+                                requires: snap.requiredFeature)
                             }
                         } label: {
                             Label(snap.isVideo ? "Float Video" : "Float Image", systemImage: "pip.enter")

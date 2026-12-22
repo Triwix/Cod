@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import AVFoundation
 import ImageIO
+import Photos
 import UniformTypeIdentifiers
 
 @main
@@ -123,19 +124,9 @@ final class LaunchHarnessController: UIViewController, UIDocumentInteractionCont
         gif.setTitle("Open Test GIF In", for: .normal)
         gif.addAction(UIAction { [weak self, weak gif] _ in
             guard let self, let gif else { return }
-            let data = NSMutableData()
-            guard let destination = CGImageDestinationCreateWithData(data, UTType.gif.identifier as CFString, 2, nil) else { return }
-            for color in [UIColor.red, .blue] {
-                let format = UIGraphicsImageRendererFormat(); format.scale = 1
-                let frame = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 180), format: format).image { context in
-                    color.setFill(); context.fill(CGRect(x: 0, y: 0, width: 320, height: 180))
-                }
-                guard let image = frame.cgImage else { return }
-                CGImageDestinationAddImage(destination, image, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.5]] as CFDictionary)
-            }
-            guard CGImageDestinationFinalize(destination) else { return }
+            guard let data = Self.motionGIF() else { return }
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("CodMotionTest.gif")
-            do { try (data as Data).write(to: url, options: .atomic) } catch { return }
+            do { try data.write(to: url, options: .atomic) } catch { return }
             let document = UIDocumentInteractionController(url: url)
             document.uti = UTType.gif.identifier; document.delegate = self; self.document = document
             document.presentOpenInMenu(from: gif.bounds, in: gif, animated: true)
@@ -178,11 +169,43 @@ final class LaunchHarnessController: UIViewController, UIDocumentInteractionCont
         }, for: .touchUpInside)
         stack.addArrangedSubview(musicButton)
         view.addSubview(stack)
+        if ProcessInfo.processInfo.arguments.contains("--seed-gif") { seedGIF(reportingTo: title) }
         NSLayoutConstraint.activate([
             stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
             stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
         ])
     }
+    private static func motionGIF() -> Data? {
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.gif.identifier as CFString, 2, nil) else { return nil }
+        for color in [UIColor.red, .blue] {
+            let format = UIGraphicsImageRendererFormat(); format.scale = 1
+            let frame = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 180), format: format).image { context in
+                color.setFill(); context.fill(CGRect(x: 0, y: 0, width: 320, height: 180))
+            }
+            guard let image = frame.cgImage else { return nil }
+            CGImageDestinationAddImage(destination, image, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.5]] as CFDictionary)
+        }
+        return CGImageDestinationFinalize(destination) ? data as Data : nil
+    }
+
+    /// Adds the GIF to the simulator's Photos for the picker test.
+    private func seedGIF(reportingTo title: UILabel) {
+        guard let data = Self.motionGIF() else { return }
+        Task { @MainActor in
+            guard await PHPhotoLibrary.requestAuthorization(for: .addOnly) == .authorized else {
+                title.text = "Photos access denied"
+                return
+            }
+            do {
+                try await PHPhotoLibrary.shared().performChanges {
+                    PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
+                }
+                title.text = "Test GIF saved"
+            } catch { title.text = "Test GIF failed" }
+        }
+    }
+
     func documentInteractionControllerViewControllerForPreview(_ controller: UIDocumentInteractionController) -> UIViewController { self }
 }

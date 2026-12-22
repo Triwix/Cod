@@ -1,6 +1,6 @@
 # App Store release gates
 
-Current candidate: **1.0 (35)**, Cod scheme, Debug/Release only. Public Release
+Current candidate: **1.0 (38)**, Cod scheme, Debug/Release only. Public Release
 display name is **Cod**; development device builds explicitly use **Cod Test**
 and keep the separate `com.josh.cod.store` installation identity.
 Unsupported automatic extension launch, private return/navigation, hidden
@@ -9,6 +9,12 @@ There is no separate experimental/personal scheme or opt-in audit bypass.
 
 ## Remaining before submission
 
+- Build 38 fixes the 27 findings of the build 37 audit. Check on the phone: a
+  section's first moment has no early audio, an alarm that sounds and is
+  cancelled by closing its window, the Speedometer in the background, web and
+  Safari Picture in Picture, and pinching the crop back to 1×. Check trials,
+  Lifetime over a subscription and Family Sharing in the sandbox. See
+  [build-38 notes](docs/audit-fixes-38.md).
 - Build 37 remembers each video's speed and section, floats translations,
   lists web video pages in Recents, adds five Shortcuts actions (Stop
   Floating, Float Timer, Float Tool, Float Video, Open Document) and reads a

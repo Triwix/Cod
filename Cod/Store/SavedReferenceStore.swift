@@ -49,9 +49,25 @@ enum SavedReferenceError: LocalizedError {
       try FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true)
       let url = self.directory.appendingPathComponent("index.json")
       if FileManager.default.fileExists(atPath: url.path) {
-        items = try JSONDecoder().decode([SavedReference].self, from: Data(contentsOf: url))
+        let data = try Data(contentsOf: url)
+        // Show what can be read, but leave the file alone until it is repaired
+        // or deliberately cleared.
+        items = SavedList<SavedReference>(data: data).items
+        _ = try JSONDecoder().decode([SavedReference].self, from: data)
       }
     } catch { loadError = error.localizedDescription }
+    upgradeUndatedEvents()
+  }
+
+  /// Presets saved before build 38 could leave Countdown To without a date,
+  /// which moved it to the next day every day. Give each one a fixed date.
+  private func upgradeUndatedEvents() {
+    guard loadError == nil, items.contains(where: { $0.tool?.needsEventDate == true }) else { return }
+    try? persist(items.map { item in
+      var item = item
+      item.tool?.fixEventDate()
+      return item
+    })
   }
 
   @discardableResult func save(
@@ -127,7 +143,7 @@ enum SavedReferenceError: LocalizedError {
       to: directory.appendingPathComponent("index.json"), options: .atomic)
     items = []
     loadError = nil
-    defer { refreshWidgets() }
+    defer { refreshWidgets(namesChanged: true) }
     let files = try FileManager.default.contentsOfDirectory(
       at: directory, includingPropertiesForKeys: nil)
     for file in files where Self.isOriginalFilename(file.lastPathComponent) {
@@ -149,11 +165,16 @@ enum SavedReferenceError: LocalizedError {
     guard loadError == nil else { throw SavedReferenceError.invalidContent }
     try JSONEncoder().encode(next).write(
       to: directory.appendingPathComponent("index.json"), options: .atomic)
+    let namesChanged = items.map(Self.shownName) != next.map(Self.shownName)
     items = next
-    refreshWidgets()
+    refreshWidgets(namesChanged: namesChanged)
   }
-  private func refreshWidgets() {
+  private static func shownName(_ item: SavedReference) -> SavedReferenceSummary {
+    .init(id: item.id, name: item.name, detail: item.detail)
+  }
+  private func refreshWidgets(namesChanged: Bool) {
     if publishesWidgets {
+      if namesChanged { ShortcutNames.refresh() }
       WidgetCenter.shared.reloadAllTimelines()
       if #available(iOS 18.0, *) { ControlCenter.shared.reloadAllControls() }
     }

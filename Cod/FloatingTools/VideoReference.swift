@@ -44,12 +44,14 @@ final class VideoReference: Identifiable {
         catch { try? FileManager.default.removeItem(at: url); throw error }
     }
 
+    static let maximumBytes = 500 * 1_024 * 1_024
+
     static func copyFile(from source: URL) throws -> URL {
         guard source.isFileURL else { throw VideoImportError.unsupported }
         let values = try source.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
         let size = values.fileSize ?? 0
         guard values.isRegularFile == true, size > 0 else { throw VideoImportError.unsupported }
-        guard size <= 500 * 1_024 * 1_024 else { throw VideoImportError.tooLarge }
+        guard size <= maximumBytes else { throw VideoImportError.tooLarge }
         let directory = try TemporaryMedia.directory(.imports)
         let ext = source.pathExtension.lowercased()
         let destination = directory.appendingPathComponent(UUID().uuidString).appendingPathExtension(["mp4", "mov", "m4v"].contains(ext) ? ext : "mov")

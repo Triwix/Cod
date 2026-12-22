@@ -39,6 +39,7 @@ struct FloatingVideoOptions: Equatable {
   private var repeatTask: Task<Void, Never>?
   private var revision = 0
   private var active = false
+  private var sound: Bool
   private(set) var options: FloatingVideoOptions
   /// Where playback starts and each repeat returns to.
   var startTime: CMTime { CMTime(seconds: options.section?.lowerBound ?? 0, preferredTimescale: 600) }
@@ -56,7 +57,10 @@ struct FloatingVideoOptions: Equatable {
     }
     item.audioTimePitchAlgorithm = .timeDomain
     player = AVQueuePlayer(playerItem: item)
-    player.isMuted = !sound
+    // Silent until the floating window opens, so preparing a section never
+    // plays the sound before it.
+    self.sound = sound
+    player.isMuted = true
     player.preventsDisplaySleepDuringVideoPlayback = false
     player.actionAtItemEnd = .pause
     endObserver = NotificationCenter.default.addObserver(
@@ -75,7 +79,24 @@ struct FloatingVideoOptions: Equatable {
     active = true
     // PiP's own Play button uses the default rate, so the speed sticks.
     player.defaultRate = options.speed
+    player.isMuted = !sound
     player.play()
+  }
+
+  func setSound(_ enabled: Bool) {
+    sound = enabled
+    if active { player.isMuted = !enabled }
+  }
+
+  /// Holds on the first frame to play. False when a seek didn't land there,
+  /// so nothing outside the section is shown or heard.
+  func cueStart() async -> Bool {
+    player.pause()
+    for _ in 0..<2 {
+      if await player.seek(to: startTime, toleranceBefore: .zero, toleranceAfter: .zero) { return true }
+      if Task.isCancelled { return false }
+    }
+    return false
   }
 
   func setSpeed(_ speed: Float) {

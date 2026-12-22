@@ -41,16 +41,21 @@ struct RouteView: View {
             NavigationStack { ReadableImageView(image: image) }
         case let .editor(configuration):
             NavigationStack {
-                FloatingToolEditor(configuration: configuration)
+                // A script needs the editor that can change its text.
+                if configuration.kind == .teleprompter {
+                    FloatingTextView(recent: configuration)
+                } else {
+                    FloatingToolEditor(configuration: configuration)
                     .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+                }
             }
         case let .saved(reference):
             NavigationStack { SavedReferenceEditor(reference: reference) }
         case let .web(url):
             NavigationStack { WebVideoView(initialURL: url) }
-        case let .text(text, teleprompter):
+        case let .text(text, teleprompter, note):
             NavigationStack {
-                FloatingTextView(initialText: text, teleprompter: teleprompter)
+                FloatingTextView(initialText: text, teleprompter: teleprompter, importNote: note)
                     .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
             }
 

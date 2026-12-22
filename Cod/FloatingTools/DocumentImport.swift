@@ -37,22 +37,68 @@ enum DocumentImport {
 
   // MARK: Text
 
+  struct ImportedText: Equatable {
+    var text: String
+    /// True when the file has more text than the editor holds.
+    var isCutOff = false
+  }
+
+  static var cutOffNote: String {
+    "This file is longer than Cod can hold. Only the first \(maximumTextCharacters.formatted()) characters were opened."
+  }
+
   /// Plain text from a text, Markdown or RTF file, trimmed to a sensible length.
-  static func text(at url: URL, type: UTType) throws -> String {
+  static func text(at url: URL, type: UTType) throws -> String { try read(at: url, type: type).text }
+
+  static func read(at url: URL, type: UTType) throws -> ImportedText {
     let raw: String
+    var isCutOff = false
     if type.conforms(to: .rtf) || type.conforms(to: .rtfd) || type.conforms(to: .flatRTFD) {
+      // Rich text can't be read in part, so limit the whole file.
+      let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+      guard size <= maximumBytes else { throw ImportError.tooLarge }
       let documentType: NSAttributedString.DocumentType = type.conforms(to: .rtf) ? .rtf : .rtfd
       raw = try NSAttributedString(url: url, options: [.documentType: documentType], documentAttributes: nil).string
     } else {
-      let data = try Data(contentsOf: url, options: .mappedIfSafe)
-      guard let decoded = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .utf16)
-        ?? String(data: data, encoding: .isoLatin1)
-      else { throw ImportError.unreadable }
+      // Four bytes hold any character in these encodings, so the start of a
+      // huge file is enough.
+      let limit = maximumTextCharacters * 4 + 4
+      let handle = try FileHandle(forReadingFrom: url)
+      defer { try? handle.close() }
+      var data = try handle.read(upToCount: limit + 1) ?? Data()
+      if data.count > limit {
+        data = data.prefix(limit)
+        isCutOff = true
+      }
+      guard let decoded = decode(data, isPartial: isCutOff) else { throw ImportError.unreadable }
       raw = isMarkdown(type) ? plainText(fromMarkdown: decoded) : decoded
     }
     let text = raw.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else { throw ImportError.empty }
-    return String(text.prefix(maximumTextCharacters))
+    let kept = String(text.prefix(maximumTextCharacters))
+    return ImportedText(text: kept, isCutOff: isCutOff || kept.count < text.count)
+  }
+
+  /// UTF-16 only when the file is marked as UTF-16: almost any even number of
+  /// bytes "decodes" as UTF-16, which turned older Western text into
+  /// unrelated characters. Text that isn't UTF-8 is then read as Windows
+  /// Latin 1, the usual encoding of older files. `isPartial` allows for a
+  /// character cut in half at the end.
+  static func decode(_ data: Data, isPartial: Bool = false) -> String? {
+    let bytes = [UInt8](data.prefix(3))
+    if bytes.starts(with: [0xFF, 0xFE]) || bytes.starts(with: [0xFE, 0xFF]) {
+      let encoding: String.Encoding = bytes[0] == 0xFF ? .utf16LittleEndian : .utf16BigEndian
+      let body = data.dropFirst(2)
+      for dropped in stride(from: body.count % 2, through: isPartial ? 3 : body.count % 2, by: 2) {
+        if let text = String(data: Data(body.dropLast(dropped)), encoding: encoding) { return text }
+      }
+      return nil
+    }
+    let body = Data(bytes.starts(with: [0xEF, 0xBB, 0xBF]) ? data.dropFirst(3) : data)
+    for dropped in 0...(isPartial ? 3 : 0) {
+      if let text = String(data: Data(body.dropLast(dropped)), encoding: .utf8) { return text }
+    }
+    return String(data: body, encoding: .windowsCP1252) ?? String(data: body, encoding: .isoLatin1)
   }
 
   static func isMarkdown(_ type: UTType) -> Bool {

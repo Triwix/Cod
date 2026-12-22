@@ -99,6 +99,14 @@ final class QuickFloatHandoff {
         }
     }
 
+    /// When the image that would float by itself was shared, if there is one.
+    func automaticStartDate(now: Date = Date(), maximumAge: TimeInterval = 300) -> Date? {
+        let record = try? coordinate { url in try self.read(url) }
+        guard let record, record.state == .pending,
+              (-5...maximumAge).contains(now.timeIntervalSince(record.createdAt)) else { return nil }
+        return record.createdAt
+    }
+
     func deferAutomaticStart() throws {
         try coordinate { url in
             guard var record = try self.read(url), record.state == .pending else { return }

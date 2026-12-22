@@ -7,8 +7,9 @@ enum VisualFileImport {
 
   enum Content {
     case image(UIImage), video(VideoReference), pdf(PDFReference)
-    /// Text from a text, Markdown or RTF file, for the Text editor.
-    case text(String)
+    /// Text from a text, Markdown or RTF file, for the Text editor. The note
+    /// says when only the start of a long file was read.
+    case text(String, note: String? = nil)
   }
 
   enum ImportError: LocalizedError, Equatable {
@@ -56,7 +57,10 @@ enum VisualFileImport {
     if type.conforms(to: .pdf) { return .pdf(try PDFReference(url: url)) }
     if type.conforms(to: .movie) { return .video(try await VideoReference.copy(from: url)) }
     if DocumentImport.isOffice(type) { return .pdf(try await DocumentImport.pdf(from: url)) }
-    if DocumentImport.isText(type) { return .text(try DocumentImport.text(at: url, type: type)) }
+    if DocumentImport.isText(type) {
+      let text = try DocumentImport.read(at: url, type: type)
+      return .text(text.text, note: text.isCutOff ? DocumentImport.cutOffNote : nil)
+    }
     guard type.conforms(to: .image) else { throw ImportError.unsupported }
     guard let bytes = values.fileSize, bytes <= maximumImageBytes else {
       throw ImportError.imageTooLarge

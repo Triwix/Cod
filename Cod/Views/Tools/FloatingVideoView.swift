@@ -110,7 +110,7 @@ struct FloatingVideoView: View {
     .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } } }
     .onChange(of: sound) { _, value in pip.setVideoSound(value, for: activeReference.id) }
     .onChange(of: repeats) { _, value in pip.setVideoRepeats(value, for: activeReference.id) }
-    .onChange(of: speed) { _, value in pip.setVideoSpeed(value, for: activeReference.id) }
+    .onChange(of: speed) { _, value in coordinator.videoSpeedDidChange(value, for: activeReference) }
     .onChange(of: sectionStart) { _, value in
       if sectionEnd < value + FloatingVideoOptions.minimumSection {
         sectionEnd = min(duration, value + FloatingVideoOptions.minimumSection)

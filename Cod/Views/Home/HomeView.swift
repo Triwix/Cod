@@ -37,6 +37,7 @@ struct HomeView: View {
                     }
                 #endif
                 if coordinator.quickSharePreview != nil { Section { quickShare } }
+                if let link = coordinator.waitingLink { Section { waitingLink(link) } }
                 if pip.isActive || pip.status.isBusy {
                     Section("Now floating") {
                         ActiveSessionCard()
@@ -149,6 +150,7 @@ struct HomeView: View {
         guard let item else { return }
         let request = imports.begin()
         coordinator.prioritizeExplicitInput()
+        let input = coordinator.explicitInputID
         defer {
             if imports.accepts(request) {
                 imports.finish(request)
@@ -161,7 +163,7 @@ struct HomeView: View {
                     throw VisualFileImport.ImportError.unavailable
                 }
                 try Task.checkCancellation()
-                guard imports.accepts(request) else { return }
+                guard imports.accepts(request), input == coordinator.explicitInputID else { return }
                 coordinator.route = .init(kind: .video(video.reference))
                 return
             }
@@ -169,15 +171,16 @@ struct HomeView: View {
                 throw VisualFileImport.ImportError.unavailable
             }
             try Task.checkCancellation()
-            guard imports.accepts(request) else { return }
+            guard imports.accepts(request), input == coordinator.explicitInputID else { return }
             if !crop, AnimatedImageImport.isAnimatedGIF(data) {
                 let video = try await AnimatedImageImport.video(data)
                 try Task.checkCancellation()
-                guard imports.accepts(request) else { return }
+                guard imports.accepts(request), input == coordinator.explicitInputID else { return }
                 coordinator.route = .init(kind: .video(video))
                 return
             }
             let image = try await VisualFileImport.decodedImage(from: data)
+            guard imports.accepts(request), input == coordinator.explicitInputID else { return }
             if crop { coordinator.restoreFloatingSelection(image, origin: .imported) }
             else { coordinator.floatImmediately(image: image, origin: .imported) }
         } catch {
@@ -189,21 +192,31 @@ struct HomeView: View {
     private func loadImageSet(_ items: [PhotosPickerItem]) async {
         guard !items.isEmpty else { return }
         let request = imports.begin()
+        coordinator.prioritizeExplicitInput()
+        let input = coordinator.explicitInputID
         defer {
             if imports.accepts(request) { imports.finish(request); setItems = [] }
         }
         do {
-            var images: [UIImage] = []
+            // One picture floats at full size. Several are resized and written
+            // one at a time, so a large set never sits in memory.
+            let staged = items.count > 1 ? try Slideshow.Staged() : nil
             for item in items {
                 guard let data = try await item.loadTransferable(type: Data.self) else {
                     throw VisualFileImport.ImportError.unavailable
                 }
                 try Task.checkCancellation()
-                images.append(try await VisualFileImport.decodedImage(from: data))
+                guard imports.accepts(request), input == coordinator.explicitInputID else { return }
+                if let staged {
+                    try await Slideshow.add(data, to: staged)
+                } else {
+                    let image = try await VisualFileImport.decodedImage(from: data)
+                    guard imports.accepts(request), input == coordinator.explicitInputID else { return }
+                    coordinator.floatImmediately(image: image, origin: .imported)
+                }
             }
-            guard imports.accepts(request) else { return }
-            if images.count == 1 { coordinator.floatImmediately(image: images[0], origin: .imported) }
-            else { coordinator.openImageSet(images) }
+            guard let staged, imports.accepts(request), input == coordinator.explicitInputID else { return }
+            coordinator.openImageSet(staged)
         } catch { if !Task.isCancelled { imports.fail(error, for: request) } }
     }
 
@@ -240,18 +253,19 @@ struct HomeView: View {
     private func openFile(_ url: URL) async {
         let request = imports.begin()
         coordinator.prioritizeExplicitInput()
+        let input = coordinator.explicitInputID
         defer {
             if imports.accepts(request) { imports.finish(request); selectedFile = nil }
         }
         do {
             let content = try await VisualFileImport.open(url)
             try Task.checkCancellation()
-            guard imports.accepts(request) else { return }
+            guard imports.accepts(request), input == coordinator.explicitInputID else { return }
             switch content {
             case .image(let image): coordinator.restoreFloatingSelection(image, origin: .imported)
             case .video(let reference): coordinator.route = .init(kind: .video(reference))
             case .pdf(let reference): coordinator.route = .init(kind: .pdf(reference))
-            case .text(let text): coordinator.route = .init(kind: .text(text))
+            case .text(let text, let note): coordinator.route = .init(kind: .text(text, note: note))
             }
         } catch { if !Task.isCancelled { imports.fail(error, for: request) } }
     }
@@ -264,7 +278,7 @@ struct HomeView: View {
                     .font(.footnote).foregroundStyle(.secondary)
                 Button("Cancel Import", role: .cancel) {
                     imports.cancel()
-                    pickerItem = nil; cropPickerItem = nil; selectedFile = nil
+                    pickerItem = nil; cropPickerItem = nil; selectedFile = nil; setItems = []
                 }.frame(minHeight: 44).accessibilityIdentifier("cancel-media-import")
             }
             if let failure = imports.failure {
@@ -393,6 +407,25 @@ struct HomeView: View {
                     removeShareButton
                 }
             }
+        }
+        .padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func waitingLink(_ link: SharedLinkHandoff.Link) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Shared link ready to open", systemImage: "link")
+                .font(.subheadline.weight(.medium))
+            Text("\(link.url.host ?? link.url.absoluteString). It stays here for up to a day.")
+                .font(.footnote).foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                Button("Open Link") { coordinator.openSharedLink(link) }
+                    .buttonStyle(CodActionStyle(compact: true))
+                    .accessibilityIdentifier("open-waiting-link")
+                Button("Remove", role: .destructive) { coordinator.discardWaitingLink() }
+                    .buttonStyle(CodActionStyle(emphasis: .secondary, compact: true))
+                    .accessibilityIdentifier("remove-waiting-link")
+            }
+            .disabled(coordinator.isWorking)
         }
         .padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading)
     }

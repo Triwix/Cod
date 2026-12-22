@@ -22,6 +22,8 @@ struct SystemMetrics: Equatable {
   /// 0...1 across all cores, nil until two samples exist.
   var cpuUsage: Double?
   var lowPowerMode = false
+  /// True when location is off for Cod, so a speed will never arrive.
+  var isLocationDenied = false
 
   static let placeholder = SystemMetrics()
 
@@ -212,23 +214,73 @@ enum DeviceReadings {
   }
 }
 
-/// Samples once a second while a System Monitor is floating. Rendering can
-/// happen off the main thread, so the latest reading is lock-protected.
-/// Off-main callbacks touch only the lock-protected reading via `update`;
-/// everything else runs on the main actor.
+/// The parts of Core Location the speedometer uses, so tests can check when
+/// it asks for updates.
+protocol SpeedLocationSource: AnyObject {
+  var delegate: CLLocationManagerDelegate? { get set }
+  var authorizationStatus: CLAuthorizationStatus { get }
+  var desiredAccuracy: CLLocationAccuracy { get set }
+  var activityType: CLActivityType { get set }
+  var allowsBackgroundLocationUpdates: Bool { get set }
+  var showsBackgroundLocationIndicator: Bool { get set }
+  var pausesLocationUpdatesAutomatically: Bool { get set }
+  func requestWhenInUseAuthorization()
+  func startUpdatingLocation()
+  func stopUpdatingLocation()
+}
+extension CLLocationManager: SpeedLocationSource {}
+
+/// Samples once a second while a System Monitor or Speedometer is floating or
+/// being set up, and only the readings someone can see. Rendering can happen
+/// off the main thread, so the latest reading is lock-protected. Off-main
+/// callbacks touch only the lock-protected reading via `update`; everything
+/// else runs on the main actor.
 final class SystemMetricsSampler: NSObject, CLLocationManagerDelegate, @unchecked Sendable {
   static let shared = SystemMetricsSampler()
 
+  /// One screen or floating window that shows readings.
+  struct Use: Equatable {
+    var metrics: Set<SystemMetric> = []
+    var showsSpeed = false
+    /// Only a floating window needs location while Cod is in the background.
+    /// A preview stops with its screen.
+    var isFloating = false
+
+    init(metrics: Set<SystemMetric> = [], showsSpeed: Bool = false, isFloating: Bool = false) {
+      self.metrics = metrics
+      self.showsSpeed = showsSpeed
+      self.isFloating = isFloating
+    }
+
+    init(_ configuration: FloatingToolConfiguration, isFloating: Bool) {
+      self.init(
+        metrics: configuration.kind == .system ? Set(configuration.systemMetrics) : [],
+        showsSpeed: configuration.kind == .speedometer, isFloating: isFloating)
+    }
+  }
+
+  private static let storageInterval: TimeInterval = 10
+  private let makeLocation: () -> any SpeedLocationSource
+  private let readFreeStorage: () -> Int64?
   private let lock = NSLock()
   private var stored = SystemMetrics.placeholder
+  private var uses: [UUID: Use] = [:]
+  private var metrics: Set<SystemMetric> = []
   private var lastCounters: NetworkCounters?
-  private var timer: Timer?
-  private var users = 0
-  private var location: CLLocationManager?
-  private var speedUsers = 0
   private var lastTicks: CPUTicks?
-  private var tick = 0
+  private var lastStorageRead: TimeInterval?
+  private var timer: Timer?
+  private var location: (any SpeedLocationSource)?
   private var pathMonitor: NWPathMonitor?
+
+  init(
+    makeLocation: @escaping () -> any SpeedLocationSource = { CLLocationManager() },
+    readFreeStorage: @escaping () -> Int64? = DeviceReadings.freeStorage
+  ) {
+    self.makeLocation = makeLocation
+    self.readFreeStorage = readFreeStorage
+    super.init()
+  }
 
   var latest: SystemMetrics {
     lock.lock(); defer { lock.unlock() }
@@ -239,82 +291,106 @@ final class SystemMetricsSampler: NSObject, CLLocationManagerDelegate, @unchecke
     lock.lock(); change(&stored); lock.unlock()
   }
 
-  /// Balanced with `stop`. The speedometer asks for location only when the
-  /// user turned it on for this monitor.
-  @MainActor func start(includeSpeed: Bool) {
-    users += 1
-    UIDevice.current.isBatteryMonitoringEnabled = true
-    sample()
-    if timer == nil {
-      let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-        MainActor.assumeIsolated { self?.sample() }
-      }
-      RunLoop.main.add(timer, forMode: .common)
-      self.timer = timer
+  /// Balanced with `end`, which takes the returned ID.
+  @MainActor func begin(_ use: Use) -> UUID {
+    let id = UUID()
+    uses[id] = use
+    reconcile()
+    return id
+  }
+
+  @MainActor func end(_ id: UUID) {
+    guard uses.removeValue(forKey: id) != nil else { return }
+    reconcile()
+  }
+
+  @MainActor private func reconcile() {
+    let needed = uses.values.reduce(into: Set<SystemMetric>()) { $0.formUnion($1.metrics) }
+    if needed != metrics {
+      metrics = needed
+      forgetHiddenReadings()
+      if needed.isEmpty { timer?.invalidate(); timer = nil } else { sample(); startTimer() }
     }
-    if pathMonitor == nil {
-      let monitor = NWPathMonitor()
-      monitor.pathUpdateHandler = { [weak self] path in
-        let text = DeviceReadings.connectionText(path)
-        self?.update { $0.connection = text }
-      }
-      monitor.start(queue: DispatchQueue(label: "cod.system.connection", qos: .utility))
-      pathMonitor = monitor
-    }
-    if includeSpeed {
-      speedUsers += 1
-      startSpeed()
+    if uses.values.contains(where: \.showsSpeed) {
+      startSpeed(inBackground: uses.values.contains { $0.showsSpeed && $0.isFloating })
+    } else {
+      stopSpeed()
     }
   }
 
-  /// Pass the same `includeSpeed` given to the matching `start`.
-  @MainActor func stop(includeSpeed: Bool = false) {
-    if includeSpeed {
-      speedUsers = max(0, speedUsers - 1)
-      if speedUsers == 0 {
-        location?.stopUpdatingLocation()
-        location = nil
-        update { $0.speed = nil }
-      }
+  /// A reading that is no longer shown would be out of date when it returns.
+  @MainActor private func forgetHiddenReadings() {
+    let battery = metrics.contains(.battery)
+    if UIDevice.current.isBatteryMonitoringEnabled != battery { UIDevice.current.isBatteryMonitoringEnabled = battery }
+    if !showsNetwork { lastCounters = nil }
+    if !metrics.contains(.cpu) { lastTicks = nil }
+    if !metrics.contains(.storage) { lastStorageRead = nil }
+    if metrics.contains(.connection) { startPathMonitor() } else { pathMonitor?.cancel(); pathMonitor = nil }
+    let metrics = metrics, showsNetwork = showsNetwork
+    update {
+      if !battery { $0.batteryLevel = nil; $0.batteryState = .unknown }
+      if !showsNetwork { $0.downloadRate = nil; $0.uploadRate = nil }
+      if !metrics.contains(.cpu) { $0.cpuUsage = nil }
+      if !metrics.contains(.storage) { $0.freeStorage = nil }
+      if !metrics.contains(.memory) { $0.memoryUsed = nil }
+      if !metrics.contains(.connection) { $0.connection = nil }
+      if !metrics.contains(.temperature) { $0.thermalState = .nominal }
+      if !metrics.contains(.lowPower) { $0.lowPowerMode = false }
     }
-    users = max(0, users - 1)
-    guard users == 0 else { return }
-    timer?.invalidate()
-    timer = nil
-    lastCounters = nil
-    lastTicks = nil
-    tick = 0
-    pathMonitor?.cancel()
-    pathMonitor = nil
-    location?.stopUpdatingLocation()
-    location = nil
-    speedUsers = 0
-    UIDevice.current.isBatteryMonitoringEnabled = false
-    update { $0 = .placeholder }
+  }
+
+  private var showsNetwork: Bool { metrics.contains(.download) || metrics.contains(.upload) }
+
+  @MainActor private func startTimer() {
+    guard timer == nil else { return }
+    let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated { self?.sample() }
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    self.timer = timer
+  }
+
+  @MainActor private func startPathMonitor() {
+    guard pathMonitor == nil else { return }
+    let monitor = NWPathMonitor()
+    monitor.pathUpdateHandler = { [weak self] path in
+      let text = DeviceReadings.connectionText(path)
+      self?.update { $0.connection = text }
+    }
+    monitor.start(queue: DispatchQueue(label: "cod.system.connection", qos: .utility))
+    pathMonitor = monitor
   }
 
   @MainActor private func sample() {
+    let metrics = metrics
     let device = UIDevice.current
-    let level = device.batteryLevel
-    let counters = NetworkCounters.read()
-    let rates = zip(lastCounters, counters).flatMap { NetworkCounters.rates(from: $0, to: $1) }
-    if let counters { lastCounters = counters }
-    let ticks = CPUTicks.read()
-    let cpu = zip(lastTicks, ticks).flatMap { CPUTicks.usage(from: $0, to: $1) }
-    if let ticks { lastTicks = ticks }
+    var rates: (down: Double, up: Double)?
+    if showsNetwork, let counters = NetworkCounters.read() {
+      rates = lastCounters.flatMap { NetworkCounters.rates(from: $0, to: counters) }
+      lastCounters = counters
+    }
+    var cpu: Double?
+    if metrics.contains(.cpu), let ticks = CPUTicks.read() {
+      cpu = lastTicks.flatMap { CPUTicks.usage(from: $0, to: ticks) }
+      lastTicks = ticks
+    }
     // Storage changes slowly; asking every ten seconds is plenty.
-    let storage = tick % 10 == 0 ? DeviceReadings.freeStorage() : nil
-    tick += 1
-    let memory = DeviceReadings.memoryUsed()
-    let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    var storage: Int64?
+    let now = ProcessInfo.processInfo.systemUptime
+    if metrics.contains(.storage), lastStorageRead.map({ now - $0 >= Self.storageInterval }) ?? true {
+      storage = readFreeStorage()
+      lastStorageRead = now
+    }
+    let memory = metrics.contains(.memory) ? DeviceReadings.memoryUsed() : nil
+    let level = metrics.contains(.battery) ? device.batteryLevel : -1
     update {
       if let cpu { $0.cpuUsage = cpu }
       if let storage { $0.freeStorage = storage }
       $0.memoryUsed = memory
-      $0.lowPowerMode = lowPower
+      if metrics.contains(.lowPower) { $0.lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled }
       $0.batteryLevel = level >= 0 ? Double(level) : nil
-      $0.batteryState = device.batteryState
-      $0.thermalState = ProcessInfo.processInfo.thermalState
+      if metrics.contains(.battery) { $0.batteryState = device.batteryState }
+      if metrics.contains(.temperature) { $0.thermalState = ProcessInfo.processInfo.thermalState }
       if let rates {
         $0.downloadRate = rates.down
         $0.uploadRate = rates.up
@@ -322,38 +398,57 @@ final class SystemMetricsSampler: NSObject, CLLocationManagerDelegate, @unchecke
     }
   }
 
-  @MainActor private func startSpeed() {
-    guard location == nil else { return }
-    let manager = CLLocationManager()
-    manager.delegate = self
+  @MainActor private func startSpeed(inBackground: Bool) {
+    if let location {
+      setBackground(inBackground, for: location)
+      return
+    }
+    let manager = makeLocation()
     // GPS-grade accuracy is enough for speed; the navigation level is meant
     // for a plugged-in device and costs more battery.
     manager.desiredAccuracy = kCLLocationAccuracyBest
     manager.activityType = .otherNavigation
+    setBackground(inBackground, for: manager)
     location = manager
-    switch manager.authorizationStatus {
-    case .notDetermined: manager.requestWhenInUseAuthorization()
-    case .authorizedWhenInUse, .authorizedAlways: beginLocationUpdates(manager)
-    default: break
-    }
+    // Core Location reports the current authorization once a delegate is set.
+    manager.delegate = self
+    if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() }
+    authorizationDidChange(manager)
   }
 
-  @MainActor private func beginLocationUpdates(_ manager: CLLocationManager) {
-    // Floating means Cod is in the background. Keep updates flowing only while
-    // the monitor floats; iOS shows the location indicator meanwhile.
-    manager.allowsBackgroundLocationUpdates = true
-    manager.showsBackgroundLocationIndicator = true
-    manager.pausesLocationUpdatesAutomatically = false
-    manager.startUpdatingLocation()
+  @MainActor private func stopSpeed() {
+    guard let location else { return }
+    location.stopUpdatingLocation()
+    location.delegate = nil
+    self.location = nil
+    update { $0.speed = nil; $0.isLocationDenied = false }
+  }
+
+  /// Floating means Cod is in the background. Updates keep flowing there only
+  /// while a speedometer floats; iOS shows the location indicator meanwhile.
+  private func setBackground(_ allowed: Bool, for manager: any SpeedLocationSource) {
+    manager.allowsBackgroundLocationUpdates = allowed
+    manager.showsBackgroundLocationIndicator = allowed
+    manager.pausesLocationUpdatesAutomatically = !allowed
+  }
+
+  @MainActor private func authorizationDidChange(_ manager: any SpeedLocationSource) {
+    switch manager.authorizationStatus {
+    case .authorizedWhenInUse, .authorizedAlways:
+      update { $0.isLocationDenied = false }
+      manager.startUpdatingLocation()
+    case .denied, .restricted:
+      manager.stopUpdatingLocation()
+      update { $0.speed = nil; $0.isLocationDenied = true }
+    default:
+      update { $0.speed = nil; $0.isLocationDenied = false }
+    }
   }
 
   func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
     Task { @MainActor in
       guard manager === self.location else { return }
-      switch manager.authorizationStatus {
-      case .authorizedWhenInUse, .authorizedAlways: self.beginLocationUpdates(manager)
-      default: self.update { $0.speed = nil }
-      }
+      self.authorizationDidChange(manager)
     }
   }
 
@@ -365,9 +460,4 @@ final class SystemMetricsSampler: NSObject, CLLocationManagerDelegate, @unchecke
   func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
     update { $0.speed = nil }
   }
-}
-
-private func zip<A, B>(_ a: A?, _ b: B?) -> (A, B)? {
-  guard let a, let b else { return nil }
-  return (a, b)
 }

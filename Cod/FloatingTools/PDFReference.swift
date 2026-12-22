@@ -3,10 +3,23 @@ import UIKit
 
 enum PDFPageSelection {
   static func index(_ input: String, count: Int) -> Int? {
-    guard count > 0, let number = Int(input.trimmingCharacters(in: .whitespacesAndNewlines)),
-      (1...count).contains(number)
-    else { return nil }
+    guard count > 0, let number = number(input), (1...count).contains(number) else { return nil }
     return number - 1
+  }
+
+  /// A whole number in any script's decimal digits, such as Arabic "٢". The
+  /// number pad types these on phones set to those languages.
+  private static func number(_ input: String) -> Int? {
+    let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    var ascii = ""
+    for scalar in trimmed.unicodeScalars {
+      if scalar.properties.numericType == .decimal, let value = scalar.properties.numericValue {
+        ascii += String(Int(value))
+      } else {
+        ascii.unicodeScalars.append(scalar)
+      }
+    }
+    return Int(ascii)
   }
 }
 
@@ -28,6 +41,7 @@ final class PDFReference: Identifiable {
   let id = UUID()
   let document: PDFDocument
   let name: String
+  private let data: Data
   var pageCount: Int { document.pageCount }
 
   init(data: Data, name: String = "PDF") throws {
@@ -36,6 +50,7 @@ final class PDFReference: Identifiable {
     guard !document.isLocked else { throw PDFReferenceError.locked }
     guard document.pageCount > 0 else { throw PDFReferenceError.unreadable }
     self.document = document
+    self.data = data
     self.name = name
   }
 
@@ -51,11 +66,42 @@ final class PDFReference: Identifiable {
       name: url.deletingPathExtension().lastPathComponent)
   }
 
+  static let maximumScriptCharacters = 20_000
+
+  struct Script: Equatable {
+    var text: String
+    /// True when the document has more text than one script can hold.
+    var isCutOff = false
+    /// The last page read, counting from 1.
+    var lastPage = 1
+  }
+
   /// The PDF's text, page by page, for a teleprompter script. Empty for
-  /// scans, which have pictures of text rather than text.
-  var script: String {
-    let pages = (0..<pageCount).compactMap { document.page(at: $0)?.string }
-    return Self.script(fromPages: pages)
+  /// scans, which have pictures of text rather than text. Reads away from the
+  /// main thread, from its own copy of the document because PDFKit's isn't
+  /// safe to share, and stops as soon as the script is full.
+  func readScript(pages: ClosedRange<Int>? = nil, limit: Int = maximumScriptCharacters) async throws -> Script {
+    let data = data
+    let task = Task.detached(priority: .userInitiated) { () throws -> Script in
+      guard let document = PDFDocument(data: data) else { throw PDFReferenceError.unreadable }
+      let last = min(document.pageCount, pages?.upperBound ?? document.pageCount)
+      let first = max(1, pages?.lowerBound ?? 1)
+      guard first <= last else { throw PDFReferenceError.invalidPage }
+      var text = ""
+      for number in first...last {
+        try Task.checkCancellation()
+        let page = autoreleasepool { document.page(at: number - 1)?.string ?? "" }
+        let next = Self.script(fromPages: [page], limit: .max)
+        guard !next.isEmpty else { continue }
+        text += text.isEmpty ? next : "\n\n" + next
+        if text.count > limit {
+          let cut = String(text.prefix(limit)).trimmingCharacters(in: .whitespacesAndNewlines)
+          return Script(text: cut, isCutOff: true, lastPage: number)
+        }
+      }
+      return Script(text: text, lastPage: last)
+    }
+    return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
   }
 
   /// Joins page text into paragraphs: line breaks inside a paragraph (from

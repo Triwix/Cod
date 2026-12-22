@@ -143,7 +143,7 @@ final class Build37Tests: XCTestCase {
   func testAWordDocumentsTextBecomesAScript() async throws {
     let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Sample", withExtension: "docx", subdirectory: "Fixtures"))
     let pdf = try await DocumentImport.pdf(from: url)
-    let script = pdf.script
+    let script = try await pdf.readScript().text
     XCTAssertTrue(script.contains("Cod document import check."))
     XCTAssertTrue(script.contains("Paragraph 120"))
     var config = FloatingToolConfiguration(kind: .teleprompter)

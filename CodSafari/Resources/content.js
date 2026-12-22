@@ -8,9 +8,12 @@
   const MIN_WIDTH = 200;
   const MIN_HEIGHT = 110;
   const buttons = new Map(); // video -> host element
+  const onScreen = new Set(); // videos with a button that can be seen
   let enabled = true;
 
   const api = typeof browser !== "undefined" ? browser : typeof chrome !== "undefined" ? chrome : null;
+
+  const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
   function supportsPiP(video) {
     return (
@@ -26,12 +29,14 @@
     );
   }
 
+  // "ok", "stopped", "blocked", or "unconfirmed" when Safari was asked but
+  // hasn't started floating.
   async function toggle(video) {
     try {
       if (isFloating(video)) {
         if (document.exitPictureInPicture) await document.exitPictureInPicture();
         else video.webkitSetPresentationMode("inline");
-        return;
+        return "stopped";
       }
       // The user asked for this video explicitly, so a page-level opt-out
       // shouldn't silently swallow the tap.
@@ -41,11 +46,17 @@
       }
       if (typeof video.requestPictureInPicture === "function") {
         await video.requestPictureInPicture();
-      } else {
-        video.webkitSetPresentationMode("picture-in-picture");
+        return "ok";
       }
+      video.webkitSetPresentationMode("picture-in-picture");
+      for (let i = 0; i < 10; i++) {
+        if (isFloating(video)) return "ok";
+        await wait(100);
+      }
+      return "unconfirmed";
     } catch (error) {
       flash(video, "Can't float this video");
+      return "blocked";
     }
   }
 
@@ -101,6 +112,7 @@
   }
 
   function place(video, host) {
+    if (!onScreen.has(video)) { host.style.display = "none"; return; }
     const rect = video.getBoundingClientRect();
     const visible =
       enabled && rect.width >= MIN_WIDTH && rect.height >= MIN_HEIGHT &&
@@ -118,18 +130,44 @@
   const videoElements = document.getElementsByTagName("video");
   let timer = null;
 
+  // Off-screen videos need no layout work. This says when one comes into
+  // view; without it, every video counts as on screen.
+  const visibility = typeof IntersectionObserver === "function"
+    ? new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting && buttons.has(entry.target)) onScreen.add(entry.target);
+          else onScreen.delete(entry.target);
+        }
+        schedule();
+      })
+    : null;
+
+  function addButton(video) {
+    buttons.set(video, makeButton(video));
+    if (visibility) visibility.observe(video);
+    else onScreen.add(video);
+  }
+
+  function removeButton(video) {
+    if (visibility) visibility.unobserve(video);
+    onScreen.delete(video);
+    const host = buttons.get(video);
+    buttons.delete(video);
+    if (host) host.remove();
+  }
+
   function scan() {
     if (enabled) {
       for (const video of videoElements) {
-        if (!buttons.has(video) && supportsPiP(video)) buttons.set(video, makeButton(video));
+        if (!buttons.has(video) && supportsPiP(video)) addButton(video);
       }
     }
-    for (const [video, host] of buttons) {
-      if (!video.isConnected) { host.remove(); buttons.delete(video); continue; }
-      place(video, host);
+    for (const [video, host] of [...buttons]) {
+      if (!enabled || !video.isConnected) removeButton(video);
+      else place(video, host);
     }
     // Poll for layout changes only while there are buttons to keep in place.
-    const needsTimer = enabled && buttons.size > 0;
+    const needsTimer = onScreen.size > 0;
     if (needsTimer && timer === null) timer = setInterval(schedule, 1500);
     if (!needsTimer && timer !== null) { clearInterval(timer); timer = null; }
   }
@@ -153,15 +191,32 @@
   }
 
   if (api && api.runtime && api.runtime.onMessage) {
+    // Every frame hears this, and the popup gets the first answer. A frame
+    // with a video answers with what happened. The top page answers for a page
+    // without one, after giving any embedded player time to answer first.
     api.runtime.onMessage.addListener((message) => {
       if (!message || message.type !== "cod-float-largest") return;
-      const videos = [...document.querySelectorAll("video")].filter(supportsPiP);
-      const largest = videos.sort((a, b) => {
-        const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
-        return rb.width * rb.height - ra.width * ra.height;
-      })[0];
-      if (largest) toggle(largest);
-      return Promise.resolve({ found: Boolean(largest) });
+      const area = (element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.width * rect.height;
+      };
+      const isTop = window.top === window;
+      const videos = [...document.querySelectorAll("video")]
+        .filter((video) => isTop || area(video) >= MIN_WIDTH * MIN_HEIGHT)
+        .sort((a, b) => area(b) - area(a));
+      const largest = videos.find(supportsPiP);
+      if (largest) {
+        return toggle(largest).then(async (outcome) => {
+          // Another frame may still succeed.
+          if (!isTop && outcome !== "ok" && outcome !== "stopped") await wait(1500);
+          return { outcome };
+        });
+      }
+      if (!isTop) return;
+      const outcome = videos.length ? "unsupported" : "none";
+      const hasPlayer = [...document.querySelectorAll("iframe")]
+        .some((frame) => area(frame) >= MIN_WIDTH * MIN_HEIGHT);
+      return (hasPlayer ? wait(4000) : Promise.resolve()).then(() => ({ outcome }));
     });
   }
 
@@ -169,6 +224,10 @@
   // (or buttons to hide).
   function scheduleIfRelevant() {
     if ((enabled && videoElements.length > 0) || buttons.size > 0) schedule();
+  }
+
+  function scheduleIfOnScreen() {
+    if (onScreen.size > 0) schedule();
   }
 
   let observer = null;
@@ -182,8 +241,8 @@
     }
   }
 
-  addEventListener("scroll", scheduleIfRelevant, { passive: true });
-  addEventListener("resize", scheduleIfRelevant);
+  addEventListener("scroll", scheduleIfOnScreen, { passive: true });
+  addEventListener("resize", scheduleIfOnScreen);
   document.addEventListener("fullscreenchange", scheduleIfRelevant);
   document.addEventListener("webkitpresentationmodechanged", scheduleIfRelevant, true);
   updateObserver();

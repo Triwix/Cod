@@ -39,7 +39,8 @@ struct RootView: View {
                     image: pending.image,
                     onCancel: { coordinator.dismissSelection() },
                     onAction: { action, image, rect in
-                        coordinator.run(action, image: image, rect: rect, origin: pending.origin)
+                        coordinator.run(action, image: image, rect: rect, origin: pending.origin,
+                                        requires: pending.requires)
                     },
                     onReadText: { coordinator.openReadableImage($0) }
                 )
@@ -105,7 +106,7 @@ struct RootView: View {
         .onChange(of: coordinator.pip.restorationImage) { _, image in
             guard let image else { return }
             coordinator.pip.restorationImage = nil
-            coordinator.restoreFloatingSelection(image)
+            coordinator.restoreFromPictureInPicture(image)
         }
         .onChange(of: pip.restorationTool?.id) { _, id in
             guard id != nil, let session = pip.restorationTool else { return }
@@ -172,7 +173,6 @@ struct RootView: View {
             // this view existed.
             if inbox.pendingReference != nil {
                 receiveReference()
-            } else if coordinator.receiveSharedLink() {
             } else if let image = inbox.pendingFloatImage {
                 inbox.pendingFloatImage = nil
                 coordinator.receiveFloatIntentImage(image)
@@ -188,7 +188,7 @@ struct RootView: View {
                 coordinator.prioritizeExplicitInput()
                 inbox.wantsLatestScreenshot = false
                 await coordinator.captureLatestScreenshot()
-            } else {
+            } else if !receiveSharedLink() {
                 scheduleQuickShare()
             }
         }
@@ -200,7 +200,7 @@ struct RootView: View {
             if phase == .active, settings.enabledActions.contains(.float) {
                 coordinator.pip.prewarm()
             }
-            if phase == .active, inbox.pendingReference == nil { _ = coordinator.receiveSharedLink() }
+            if phase == .active { _ = receiveSharedLink() }
             if phase == .active {
                 coordinator.refreshSharedImages()
                 coordinator.refreshQuickSharePreview()
@@ -231,6 +231,16 @@ struct RootView: View {
         }
     }
 
+    /// A shared link gives way to anything asked for by name: a Shortcut, a
+    /// tapped notification or an opened file.
+    private func receiveSharedLink() -> Bool {
+        guard !inbox.hasPendingInput, quickLaunchRequestID == nil, !suppressUnrequestedShare else {
+            coordinator.refreshWaitingLink()
+            return false
+        }
+        return coordinator.receiveSharedLink()
+    }
+
     /// Opens a file from another app or a Shortcut. `autoFloat` floats a
     /// video straight away; `removeAfter` deletes Cod's own temporary copy.
     private func openFile(_ url: URL, autoFloat: Bool = false, removeAfter: Bool = false) {
@@ -253,7 +263,7 @@ struct RootView: View {
                     else { coordinator.receiveExternalImage(image) }
                 case .video(let video): coordinator.route = .init(kind: .video(video, autoFloat: autoFloat))
                 case .pdf(let pdf): coordinator.route = .init(kind: .pdf(pdf))
-                case .text(let text): coordinator.route = .init(kind: .text(text))
+                case .text(let text, let note): coordinator.route = .init(kind: .text(text, note: note))
                 }
             } catch {
                 guard !Task.isCancelled, inputID == coordinator.explicitInputID else { return }
@@ -265,8 +275,10 @@ struct RootView: View {
     }
 
     private func receiveReference() {
-        documentImportTask?.cancel()
+        // Taking the input clears it, which calls this again. Only a new input
+        // may cancel the import the previous one started.
         guard let input = inbox.pendingReference else { return }
+        documentImportTask?.cancel()
         inbox.pendingReference = nil
         quickShareTask?.cancel()
         quickLaunchRequestID = nil
@@ -283,7 +295,7 @@ struct RootView: View {
                 guard coordinator.unlocks(.pdf) else { return }
                 let reference = try PDFReference(data: data)
                 let image = try reference.image(pageIndex: page - 1)
-                coordinator.receiveFloatIntentImage(image)
+                coordinator.receiveFloatIntentImage(image, requires: .pdf)
             case .saved(let id):
                 coordinator.floatSavedReference(id)
             case .link(let url):
@@ -295,11 +307,13 @@ struct RootView: View {
                 coordinator.floatRecent(configuration)
             case .animated(let data):
                 guard coordinator.unlocks(.video) else { return }
-                Task {
+                let inputID = coordinator.explicitInputID
+                documentImportTask = Task {
                     do {
                         let video = try await AnimatedImageImport.video(data)
+                        guard !Task.isCancelled, inputID == coordinator.explicitInputID else { return }
                         coordinator.route = .init(kind: .video(video, autoFloat: true))
-                    } catch { coordinator.toast = .failure("Couldn't open animation", error.localizedDescription) }
+                    } catch where !Task.isCancelled && inputID == coordinator.explicitInputID { coordinator.toast = .failure("Couldn't open animation", error.localizedDescription) } catch {}
                 }
             }
         } catch { coordinator.toast = .failure("Couldn't float reference", error.localizedDescription) }

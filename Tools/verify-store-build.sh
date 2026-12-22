@@ -7,7 +7,7 @@ set -euo pipefail
 
 # This verifier must work on a stock Mac and distinguish "no match" from a
 # failed scan. An if-pipeline would otherwise hide missing tools/read errors.
-for audit_tool in /usr/bin/grep /usr/bin/otool /usr/bin/awk /usr/bin/plutil /usr/bin/mktemp /usr/libexec/PlistBuddy; do
+for audit_tool in /usr/bin/grep /usr/bin/otool /usr/bin/awk /usr/bin/plutil /usr/bin/mktemp /usr/bin/cmp /usr/libexec/PlistBuddy; do
     [[ -x "$audit_tool" ]] || { print -u2 "Required audit tool is unavailable: $audit_tool"; exit 1; }
 done
 scratch_directory=$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/cod-store-audit.XXXXXX")
@@ -23,6 +23,23 @@ has_pattern() {
         1) return 1 ;;
         *) print -u2 "Couldn't search audit input: $scan_file"; exit 1 ;;
     esac
+}
+
+# True when the privacy manifest declares this reason for this API category,
+# wherever each appears in its list.
+declares_reason() {
+    local manifest="$1" category="$2" reason="$3" entry=0 item declared value
+    while declared=$(/usr/libexec/PlistBuddy -c "Print :NSPrivacyAccessedAPITypes:$entry:NSPrivacyAccessedAPIType" "$manifest" 2>/dev/null); do
+        if [[ "$declared" == "$category" ]]; then
+            item=0
+            while value=$(/usr/libexec/PlistBuddy -c "Print :NSPrivacyAccessedAPITypes:$entry:NSPrivacyAccessedAPITypeReasons:$item" "$manifest" 2>/dev/null); do
+                [[ "$value" == "$reason" ]] && return 0
+                item=$((item + 1))
+            done
+        fi
+        entry=$((entry + 1))
+    done
+    return 1
 }
 
 app_path="${1:?Pass the absolute path to the built Cod.app}"
@@ -109,13 +126,31 @@ for bundle_path in "$app_path" "$extension_path" "$app_path/PlugIns/CodControls.
         }
     done
     /usr/bin/plutil -lint "$bundle_path/PrivacyInfo.xcprivacy"
-    if [[ "$bundle_id" == com.josh.cod.store || "$bundle_id" == com.josh.cod.store.share ]]; then
-        reason=$(/usr/libexec/PlistBuddy -c 'Print :NSPrivacyAccessedAPITypes:0:NSPrivacyAccessedAPITypeReasons:0' "$bundle_path/PrivacyInfo.xcprivacy")
-        [[ "$reason" == CA92.1 ]] || { print -u2 'Missing own-preferences declaration'; exit 1; }
+    required_reasons=()
+    case "$bundle_id" in
+        com.josh.cod.store)
+            # Own preferences, elapsed timers, and System Monitor's free storage.
+            required_reasons=(UserDefaults:CA92.1 SystemBootTime:35F9.1 DiskSpace:85F4.1) ;;
+        com.josh.cod.store.share) required_reasons=(UserDefaults:CA92.1) ;;
+    esac
+    for required in $required_reasons; do
+        declares_reason "$bundle_path/PrivacyInfo.xcprivacy" "NSPrivacyAccessedAPICategory${required%%:*}" "${required##*:}" || {
+            print -u2 "Missing privacy declaration in $bundle_id: ${required%%:*} ${required##*:}"
+            exit 1
+        }
+    done
+    if [[ "$bundle_id" == com.josh.cod.store ]]; then
+        # Cod's own web video screen runs the Safari extension's script.
+        [[ -s "$bundle_path/content.js" ]] && has_pattern '__codFloatVideo' "$bundle_path/content.js" || {
+            print -u2 'Missing web video script in the app: content.js'; exit 1
+        }
+        /usr/bin/cmp -s "$bundle_path/content.js" "$bundle_path/PlugIns/CodSafari.appex/content.js" || {
+            print -u2 'The app and the Safari extension have different copies of content.js'; exit 1
+        }
     fi
     if [[ "$bundle_id" == com.josh.cod.store.safari ]]; then
         # Safari runs the web extension from these files; it shares nothing with the app.
-        for web_file in manifest.json content.js; do
+        for web_file in manifest.json content.js popup.html popup.js; do
             [[ -s "$bundle_path/$web_file" ]] || { print -u2 "Missing Safari extension file: $web_file"; exit 1; }
         done
         print "Checked $bundle_id: privacy resource present; known private methods absent."

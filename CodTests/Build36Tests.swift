@@ -153,12 +153,13 @@ final class Build36Tests: XCTestCase {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("Build36-\(UUID())")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
+    let handoff = SharedLinkHandoff(container: { directory })
     let coordinator = CaptureCoordinator(
       store: .shared, settings: AppSettings(defaults: defaults), pip: PiPPinController(),
-      pro: ProStore(defaults: defaults))
-    let handoff = SharedLinkHandoff(container: { directory })
+      pro: ProStore(defaults: defaults), quickHandoff: QuickFloatHandoff(container: { directory }),
+      linkHandoff: handoff)
     try handoff.store(URL(string: "https://youtu.be/xyz")!)
-    XCTAssertTrue(coordinator.receiveSharedLink(handoff))
+    XCTAssertTrue(coordinator.receiveSharedLink())
     XCTAssertEqual(coordinator.proPrompt?.feature, .video)
     XCTAssertNil(coordinator.route)
   }
