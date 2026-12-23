@@ -4,12 +4,14 @@ import SwiftUI
 struct FloatingVideoView: View {
   let reference: VideoReference
   var autoFloat = false
+  var startsCropping = false
   @EnvironmentObject private var coordinator: CaptureCoordinator
   @EnvironmentObject private var pip: PiPPinController
   @Environment(\.dismiss) private var dismiss
   @State private var sound = false
   @State private var repeats = FloatingVideoPlayback.defaultRepeats
   @State private var autoStarted = false
+  @State private var openedCrop = false
   @State private var cropped: VideoReference?
   @State private var selectingCrop = false
   @State private var isCropping = false
@@ -19,9 +21,10 @@ struct FloatingVideoView: View {
   @State private var usesSection = false
   @State private var sectionStart: Double = 0
   @State private var sectionEnd: Double = 0
-  init(reference: VideoReference, autoFloat: Bool = false) {
+  init(reference: VideoReference, autoFloat: Bool = false, startsCropping: Bool = false) {
     self.reference = reference
     self.autoFloat = autoFloat
+    self.startsCropping = startsCropping
     // Reopened from Recents: start from the speed and section it last used.
     let saved = reference.savedOptions
     _speed = State(initialValue: saved.speed)
@@ -121,7 +124,10 @@ struct FloatingVideoView: View {
         sectionStart = max(0, value - FloatingVideoOptions.minimumSection)
       }
     }
-    .onAppear { if sectionEnd == 0 { sectionEnd = duration } }
+    .onAppear {
+      if sectionEnd == 0 { sectionEnd = duration }
+      if startsCropping, !openedCrop { openedCrop = true; selectingCrop = true }
+    }
     .fullScreenCover(isPresented: $selectingCrop) {
       SelectionView(image: activeReference.poster, availableActions: [.float], smartRegionsEnabled: false,
         onCancel: { selectingCrop = false }, onAction: { _, _, rect in

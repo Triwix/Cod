@@ -136,7 +136,7 @@ No login is needed. Floating needs a physical iPhone: Picture in Picture doesn't
 show content in the Simulator.
 
 **Free features:**
-1. Float tab → Photos & videos → pick a photo → Add. With Photos access, you can also tap one of the pictures shown there. Keep Cod open until the floating window appears, then switch apps yourself.
+1. Float tab → See all, beside the pictures → pick a photo → Add. With Photos access, you can also tap one of the pictures shown there. Keep Cod open until the floating window appears, then switch apps yourself.
 2. Crop: take a screenshot, open Cod and choose Crop, draw a box, then double-tap it to float. The action bar also has Copy Text, Translate and Scan Code.
 3. Shortcuts: Float → Guide & setup (top right) offers three ready-made Shortcuts. "Float with Cod" appears in Photos' share sheet under the app icons. "Screenshot and Crop with Cod" can be assigned to Back Tap in Settings → Accessibility → Touch.
 

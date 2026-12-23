@@ -27,17 +27,15 @@ final class HomePhotos: NSObject, ObservableObject {
     /// True while the person's own items are shown instead of examples.
     @Published private(set) var isShowingOwn = false
     @Published private(set) var screenshot: HomePhoto?
-    /// The large picture: the newest video, or the newest photo without one.
-    @Published private(set) var main: HomePhoto?
-    @Published private(set) var others: [HomePhoto] = []
+    /// The three newest photos and videos, newest first.
+    @Published private(set) var recent: [HomePhoto] = []
 
     /// Limited access would show an old screenshot as the latest one.
     var hasFullAccess: Bool { status == .authorized }
 
     private struct Assets {
         var screenshot: PHAsset?
-        var main: PHAsset?
-        var others: [PHAsset]
+        var recent: [PHAsset]
     }
 
     private var generation = UUID()
@@ -73,8 +71,7 @@ final class HomePhotos: NSObject, ObservableObject {
         cancelRequests()
         if isShowingOwn { isShowingOwn = false }
         if screenshot != nil { screenshot = nil }
-        if main != nil { main = nil }
-        if !others.isEmpty { others = [] }
+        if !recent.isEmpty { recent = [] }
     }
 
     private func cancelRequests() {
@@ -83,45 +80,43 @@ final class HomePhotos: NSObject, ObservableObject {
     }
 
     nonisolated private static func fetch() -> Assets {
-        func newest(_ type: PHAssetMediaType, _ count: Int) -> [PHAsset] {
-            let options = PHFetchOptions()
-            options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
-            // Photos has to be filtered here: a subtype predicate also drops
-            // ordinary PNG pictures. Results load as they are read.
-            options.fetchLimit = type == .image ? 300 : count
-            let result = PHAsset.fetchAssets(with: type, options: options)
-            var found: [PHAsset] = []
-            for index in 0..<result.count where found.count < count {
-                let asset = result.object(at: index)
-                // The latest screenshot has its own card.
-                if !asset.mediaSubtypes.contains(.photoScreenshot) { found.append(asset) }
-            }
-            return found
+        let options = PHFetchOptions()
+        options.predicate = NSPredicate(
+            format: "mediaType == %d OR mediaType == %d", PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue)
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        // Screenshots have to be left out here: a subtype predicate also drops
+        // ordinary PNG pictures. Results load as they are read.
+        options.fetchLimit = 300
+        let result = PHAsset.fetchAssets(with: options)
+        // The latest screenshot has its own row.
+        let recent = newest(count: result.count) { index in
+            let asset = result.object(at: index)
+            return asset.mediaSubtypes.contains(.photoScreenshot) ? nil : asset
         }
-        let picked = arrange(photos: newest(.image, 3), videos: newest(.video, 3))
-        return Assets(screenshot: PhotoLibraryService.latestScreenshotAsset(), main: picked.main, others: picked.others)
+        return Assets(screenshot: PhotoLibraryService.latestScreenshotAsset(), recent: recent)
     }
 
-    /// The newest video leads because it moves; the newest photos sit beside
-    /// it. With too few photos, more videos fill in, and the other way round.
-    nonisolated static func arrange<Item>(photos: [Item], videos: [Item]) -> (main: Item?, others: [Item]) {
-        let ordered = Array(videos.prefix(1)) + photos + Array(videos.dropFirst())
-        return (ordered.first, Array(ordered.dropFirst().prefix(2)))
+    /// The first three usable items, reading no more than it needs.
+    nonisolated static func newest<Item>(count: Int, item: (Int) -> Item?) -> [Item] {
+        var found: [Item] = []
+        for index in 0..<count where found.count < 3 {
+            if let next = item(index) { found.append(next) }
+        }
+        return found
     }
 
     private func show(_ assets: Assets, for request: UUID) {
         cancelRequests()
         // Keep a picture that is already on screen while its update loads.
         func photo(_ asset: PHAsset) -> HomePhoto {
-            let known = [screenshot, main].compactMap { $0 } + others
+            let known = [screenshot].compactMap { $0 } + recent
             return HomePhoto(asset: asset, image: known.first { $0.id == asset.localIdentifier }?.image)
         }
         screenshot = assets.screenshot.map(photo)
-        main = assets.main.map(photo)
-        others = assets.others.map(photo)
+        recent = assets.recent.map(photo)
         isShowingOwn = true
-        for asset in [assets.screenshot, assets.main].compactMap({ $0 }) { load(asset, side: 700, for: request) }
-        for asset in assets.others { load(asset, side: 300, for: request) }
+        if let asset = assets.screenshot { load(asset, side: 400, for: request) }
+        for (index, asset) in assets.recent.enumerated() { load(asset, side: index == 0 ? 700 : 400, for: request) }
     }
 
     private func load(_ asset: PHAsset, side: CGFloat, for request: UUID) {
@@ -148,8 +143,7 @@ final class HomePhotos: NSObject, ObservableObject {
         // The small version can arrive after the sharp one.
         func isBetter(than old: UIImage?) -> Bool { (old?.size.width ?? 0) <= image.size.width }
         if screenshot?.id == id, isBetter(than: screenshot?.image) { screenshot?.image = image }
-        if main?.id == id, isBetter(than: main?.image) { main?.image = image }
-        if let index = others.firstIndex(where: { $0.id == id }), isBetter(than: others[index].image) { others[index].image = image }
+        if let index = recent.firstIndex(where: { $0.id == id }), isBetter(than: recent[index].image) { recent[index].image = image }
     }
 
     private func libraryDidChange() {

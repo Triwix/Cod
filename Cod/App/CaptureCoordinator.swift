@@ -26,7 +26,8 @@ final class CaptureCoordinator: ObservableObject {
             case annotate(UIImage)
             case tool(FloatingToolSession)
             case pdf(PDFReference)
-            case video(VideoReference, autoFloat: Bool = false)
+            /// `crop` opens the video with its crop screen already up.
+            case video(VideoReference, autoFloat: Bool = false, crop: Bool = false)
             case readable(UIImage)
             case saved(SavedReference)
             /// A tool editor opened with prepared settings, such as a new image set.

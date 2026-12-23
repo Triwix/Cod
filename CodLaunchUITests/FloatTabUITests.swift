@@ -67,7 +67,7 @@ final class FloatTabUITests: XCTestCase {
 
     func testSwitchingOffMyPhotosShowsExamplesAndKeepsEveryButton() {
         launch()
-        let own = cod.buttons["home-photo-main"]
+        let own = cod.buttons["home-photo-1"]
         let couldShowOwn = own.waitForExistence(timeout: 4)
         capture("Float tab - own pictures")
         setOwnPhotos(false)
@@ -82,6 +82,40 @@ final class FloatTabUITests: XCTestCase {
             XCTAssertTrue(own.waitForExistence(timeout: 5))
         } else {
             XCTAssertTrue(cod.buttons["allow-home-photos"].waitForExistence(timeout: 5))
+        }
+    }
+
+    func testEachRecentPictureHasItsOwnCropButton() throws {
+        launch()
+        guard cod.buttons["home-photo-1"].waitForExistence(timeout: 4) else { throw XCTSkip("Needs Full Photos Access") }
+        let largest = cod.buttons["home-photo-1"].frame
+        XCTAssertGreaterThan(cod.buttons["choose-photo"].frame.minX, largest.maxX)
+        for index in 1...3 {
+            let picture = cod.buttons["home-photo-\(index)"], crop = cod.buttons["crop-home-photo-\(index)"]
+            XCTAssertTrue(picture.isHittable && crop.isHittable, "\(index)")
+            XCTAssertTrue(picture.frame.insetBy(dx: -2, dy: -2).contains(crop.frame), "\(index)")
+            XCTAssertGreaterThan(crop.frame.width, 43.9); XCTAssertGreaterThan(crop.frame.height, 43.9)
+            if index > 1 { XCTAssertLessThan(picture.frame.width, largest.width) }
+        }
+        capture("Float tab - grid")
+        // A filled picture must not reach over its neighbors.
+        let frames = (1...3).map { cod.buttons["home-photo-\($0)"].frame.insetBy(dx: 1, dy: 1) } + [cod.buttons["choose-photo"].frame]
+        for (index, frame) in frames.enumerated() {
+            XCTAssertFalse(frames.dropFirst(index + 1).contains { $0.intersects(frame) }, "\(frames)")
+        }
+        for index in 1...3 {
+            let isVideo = cod.buttons["crop-home-photo-\(index)"].label.hasPrefix("Crop video")
+            cod.buttons["crop-home-photo-\(index)"].tap()
+            let cancel = cod.buttons["cancel-selection"]
+            XCTAssertTrue(cancel.waitForExistence(timeout: 20), "\(index)")
+            capture("Float tab - crop \(isVideo ? "video" : "photo") \(index)")
+            cancel.tap()
+            if isVideo {
+                // A video's crop screen sits over its own page.
+                XCTAssertTrue(cod.buttons["float-video"].waitForExistence(timeout: 5))
+                cod.buttons["Close"].tap()
+            }
+            XCTAssertTrue(cod.buttons["choose-photo"].waitForExistence(timeout: 5))
         }
     }
 

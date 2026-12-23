@@ -97,21 +97,24 @@ final class FloatTabTests: XCTestCase {
 
   // MARK: Pictures
 
-  func testTheNewestVideoLeadsWithTheNewestPhotosBesideIt() {
-    let both = HomePhotos.arrange(photos: ["p1", "p2", "p3"], videos: ["v1", "v2"])
-    XCTAssertEqual(both.main, "v1"); XCTAssertEqual(both.others, ["p1", "p2"])
-    let photosOnly = HomePhotos.arrange(photos: ["p1", "p2", "p3"], videos: [])
-    XCTAssertEqual(photosOnly.main, "p1"); XCTAssertEqual(photosOnly.others, ["p2", "p3"])
-    let videosOnly = HomePhotos.arrange(photos: [], videos: ["v1", "v2", "v3"])
-    XCTAssertEqual(videosOnly.main, "v1"); XCTAssertEqual(videosOnly.others, ["v2", "v3"])
-    XCTAssertNil(HomePhotos.arrange(photos: [String](), videos: []).main)
+  func testTheThreeNewestItemsAreShownWithoutScreenshots() {
+    let library = ["photo 1", "shot 1", "video 1", "shot 2", "photo 2", "photo 3"]
+    var read = 0
+    let newest = HomePhotos.newest(count: library.count) { index -> String? in
+      read += 1
+      return library[index].hasPrefix("shot") ? nil : library[index]
+    }
+    XCTAssertEqual(newest, ["photo 1", "video 1", "photo 2"])
+    XCTAssertEqual(read, 5, "Stops reading the library after the third")
+    XCTAssertEqual(HomePhotos.newest(count: 1) { _ in "photo" }, ["photo"])
+    XCTAssertTrue(HomePhotos.newest(count: 0) { _ in "photo" }.isEmpty)
   }
 
   func testSwitchedOffNothingOfTheirsIsKept() {
     let photos = HomePhotos()
     photos.refresh(enabled: false)
     XCTAssertFalse(photos.isShowingOwn)
-    XCTAssertNil(photos.screenshot); XCTAssertNil(photos.main); XCTAssertTrue(photos.others.isEmpty)
+    XCTAssertNil(photos.screenshot); XCTAssertTrue(photos.recent.isEmpty)
   }
 
   func testThePhotoSwitchIsOnUntilTurnedOffAndIsRemembered() {

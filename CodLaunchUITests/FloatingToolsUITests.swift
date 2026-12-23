@@ -512,7 +512,7 @@ final class FloatingToolsUITests: XCTestCase {
         XCTAssertEqual(cod.pickers["timer-seconds"].pickerWheels.firstMatch.value as? String, "3")
     }
 
-    func testPictureCardsSitSideBySideWithASmallerCropButtonInside() {
+    func testPicturesHaveASmallerCropButtonInside() {
         openTools()
         let photo = cod.buttons["choose-photo"]
         reveal(photo)
@@ -523,8 +523,8 @@ final class FloatingToolsUITests: XCTestCase {
         // The picture is the Float button; Crop is a small part of its corner.
         XCTAssertTrue(float.frame.insetBy(dx: -2, dy: -2).contains(crop.frame))
         XCTAssertLessThan(crop.frame.width * crop.frame.height, float.frame.width * float.frame.height / 3)
-        XCTAssertEqual(crop.frame.midY, cropPhoto.frame.midY, accuracy: 2)
-        XCTAssertGreaterThan(photo.frame.minX, float.frame.maxX)
+        XCTAssertGreaterThan(float.frame.minY, photo.frame.maxY)
+        XCTAssertGreaterThanOrEqual(cropPhoto.frame.height, 44)
         XCTAssertGreaterThanOrEqual(photo.frame.height, 44)
         capture("Pictures - tap to float, Crop inside")
     }
@@ -1204,6 +1204,8 @@ final class FloatingToolsUITests: XCTestCase {
         // extension instead.
         seedGIF()
         cod.activate()
+        // iOS drops touches while an app is still animating open.
+        sleep(2)
         cod.buttons["choose-photo"].tap()
         let chooser = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow.photospicker")
         let predicate = NSPredicate(format: "label BEGINSWITH 'Photo,' OR label BEGINSWITH 'Animated' OR label BEGINSWITH 'GIF'")

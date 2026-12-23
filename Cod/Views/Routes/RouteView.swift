@@ -35,8 +35,8 @@ struct RouteView: View {
         case let .pdf(reference):
             NavigationStack { PDFReferenceView(reference: reference) }
 
-        case let .video(reference, autoFloat):
-            NavigationStack { FloatingVideoView(reference: reference, autoFloat: autoFloat) }
+        case let .video(reference, autoFloat, crop):
+            NavigationStack { FloatingVideoView(reference: reference, autoFloat: autoFloat, startsCropping: crop) }
         case let .readable(image):
             NavigationStack { ReadableImageView(image: image) }
         case let .editor(configuration):

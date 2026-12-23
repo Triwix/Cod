@@ -38,7 +38,7 @@ struct HomeView: View {
     @State private var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @State private var isOnScreen = false
     @State private var textDraft = ToolSetup.textDraft()
-    @ScaledMetric(relativeTo: .subheadline) private var pictureHeight = 190.0
+    @ScaledMetric(relativeTo: .subheadline) private var pictureHeight = 184.0
 
     private struct MixedSelection {
         var photos: [PhotosPickerItem]
@@ -153,21 +153,19 @@ struct HomeView: View {
     private var pictureSection: some View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
-                let cards = textSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-                cards {
-                    ScreenshotCard(
-                        photos: photos, height: pictureHeight,
-                        onFloat: { Task { await coordinator.floatLatestScreenshot(minimalUI: true) } },
-                        onCrop: { Task { await coordinator.captureLatestScreenshot() } })
-                    LibraryCard(
-                        photos: photos, height: pictureHeight, playsClips: playsClips,
+                VStack(spacing: 8) {
+                    LibraryGrid(
+                        photos: photos, height: min(pictureHeight, 260), playsClips: playsClips,
                         onFloat: { openAsset($0) }, onCropItem: { openAsset($0, crop: true) },
                         onChoose: { choosingMedia = true }, onCrop: { choosingCrop = true })
                         .photosPicker(
                             isPresented: $choosingMedia, selection: $pickerItems,
                             maxSelectionCount: Slideshow.maximumImages, selectionBehavior: .ordered,
                             matching: .any(of: [.images, .videos]), preferredItemEncoding: .current, photoLibrary: .shared())
+                    ScreenshotRow(
+                        photos: photos,
+                        onFloat: { Task { await coordinator.floatLatestScreenshot(minimalUI: true) } },
+                        onCrop: { Task { await coordinator.captureLatestScreenshot() } })
                 }
                 .disabled(coordinator.isWorking || isLoadingPhoto)
                 .photosPicker(isPresented: $choosingCrop, selection: $cropPickerItem, matching: .images, photoLibrary: .shared())
@@ -195,6 +193,7 @@ struct HomeView: View {
                             } else if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                         },
                         onDismiss: { settings.showsOwnPhotos = false })
+                        .padding(.top, 6)
                 }
                 sourceButtons
             }
@@ -264,7 +263,7 @@ struct HomeView: View {
                     try Task.checkCancellation()
                     guard imports.accepts(request), input == coordinator.explicitInputID else { return }
                     // Without Pro the video screen still opens, to look and set up.
-                    coordinator.route = .init(kind: .video(video, autoFloat: pro.isPro))
+                    coordinator.route = .init(kind: .video(video, autoFloat: pro.isPro && !crop, crop: crop))
                     return
                 }
                 let image = try await PhotoLibraryService.requestImage(for: asset)

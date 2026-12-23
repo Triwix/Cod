@@ -25,7 +25,8 @@ opens with the same one.
 | Before | Now |
 |---|---|
 | Float and Crop buttons in rows | The picture floats; Crop sits in its corner |
-| Image Set | Choose two or more photos in Photos & videos |
+| Image Set | See all, then choose two or more photos |
+| Crop Photo | Crop on each picture; Crop another photo for the rest |
 | Now floating, Timer alarms, Visual timers | The bar above every tab, then one tap |
 | Floating guide & setup (last row) | Guide & setup, top right |
 | Earlier shared images (near the end) | Top, with the other waiting items |
@@ -50,8 +51,13 @@ koi pond that loops without a jump. All were rendered for Cod from the code in
 
 ## Pictures
 
-- `HomePhotos` shows the latest screenshot, the newest video and the two newest
-  photos. It needs Full Photos Access: Limited could show an old screenshot as
+- The owner's grid (December 23, 2026): the newest photo or video is largest on
+  the left, the next two are stacked beside it, and See all opens the library.
+  Each has its own Crop button; only the largest shows the word, to explain the
+  icon. Cropping a video opens its page with the crop screen up.
+- The latest screenshot has its own row below, so screenshots stay out of the
+  grid.
+- `HomePhotos` reads the latest screenshot and the three newest other items. It needs Full Photos Access: Limited could show an old screenshot as
   the latest.
 - Settings → Float tab → Show my photos turns this off. Off, or without access,
   Cod's example pictures and clip stand in, and the buttons work the same.

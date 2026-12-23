@@ -111,8 +111,8 @@ cropping or, if you chose an instant action in Settings, runs that action on it
 without another tap. You can turn this check off in Settings.
 
 With Full Photos Access, the Float tab also shows small previews of your latest
-screenshot, newest video and newest photos (up to three items beside the
-screenshot), so you can float them in one tap. Previews are read on your device
+screenshot and your three newest photos and videos, so you can float or crop
+them in one tap. Previews are read on your device
 when the Float tab is shown or your library changes. Cod doesn't download from
 iCloud Photos for a preview, save the previews, or send them anywhere, and your
 hidden photos aren't included. Tapping an item loads the original, which iOS

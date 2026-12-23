@@ -105,7 +105,9 @@ struct PreviewPicture: View {
   var body: some View {
     Color(.tertiarySystemFill)
       .overlay(alignment: alignment) {
-        if let image { Image(uiImage: image).resizable().scaledToFill() }
+        // A filled picture is larger than its frame. Clipping hides the
+        // rest but would still let it take taps meant for its neighbors.
+        if let image { Image(uiImage: image).resizable().scaledToFill().allowsHitTesting(false).accessibilityHidden(true) }
       }
       .overlay {
         if plays, isVisible, let clip { LoopingClip(source: clip) }

@@ -16,7 +16,7 @@ enum PhotoLibraryService {
 
         var errorDescription: String? {
             switch self {
-            case .denied: return "Allow Photos access for Cod in iPhone Settings, or tap Photos & videos to choose one without granting library access."
+            case .denied: return "Allow Photos access for Cod in iPhone Settings, or tap See all to choose one without granting library access."
             case .noScreenshots: return "No accessible screenshots found. Take a screenshot and let it save to Photos. With Limited Access, include that screenshot in your allowed photos."
             case .imageUnavailable: return "This screenshot couldn't be loaded. Open it in Photos, let it finish downloading, then try again."
             case .itemUnavailable: return "This item couldn't be loaded. Open it in Photos, let it finish downloading, then try again."
