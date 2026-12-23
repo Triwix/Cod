@@ -19,6 +19,10 @@ November 13, 2026. This build follows the owner's pricing direction:
 
 ## Free and Pro
 
+> Since December 23, 2026, Timer, Stopwatch and Current Time are free, in every
+> window shape, from the app, Recents and Shortcuts. Saved presets of them are
+> still Pro. The lists below are as built for build 32.
+
 **Free:**
 - crop and float images and screenshots
 - the Share and Back Tap Shortcuts

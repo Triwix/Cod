@@ -2,7 +2,7 @@ import SwiftUI
 
 struct PrivacyView: View {
     var body: some View {
-        List {
+        CodList {
             Section("Images, documents and text") {
                 Text("Cod processes chosen images, local videos, PDF pages, typed/shared text, text recognition and barcode detection on your device. Cod doesn't upload them, and has no advertising, analytics or tracking.")
             }

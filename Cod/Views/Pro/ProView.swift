@@ -20,16 +20,19 @@ struct ProView: View {
   var body: some View {
     NavigationStack {
       ScrollView {
-        VStack(alignment: .leading, spacing: 24) {
+        // Prices and the button come before the full list, so nobody has to
+        // scroll to see what Pro costs.
+        VStack(alignment: .leading, spacing: 16) {
           header
-          if pro.isPro { ownedCard } else { features }
+          if pro.isPro { ownedCard }
           if !pro.isPro || pro.hasActiveSubscription { plans }
           footer
+          if !pro.isPro { features.padding(.top, 8) }
         }
         .padding(.horizontal, 20).padding(.bottom, 32)
         .frame(maxWidth: 560).frame(maxWidth: .infinity)
       }
-      .background(Color(.systemGroupedBackground))
+      .background(Color.codPage)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
@@ -45,27 +48,38 @@ struct ProView: View {
   // MARK: Sections
 
   private var header: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Image(systemName: "pip.enter")
-        .font(.title.weight(.semibold)).foregroundStyle(.white)
-        .frame(width: 56, height: 56)
-        .background(Color.codActionBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .accessibilityHidden(true)
+    VStack(alignment: .leading, spacing: 6) {
+      windows.padding(.bottom, 4)
       Text("Cod Pro").font(.largeTitle.weight(.bold))
       Text(subtitle).font(.body).foregroundStyle(.secondary)
         .accessibilityIdentifier("pro-subtitle")
     }
-    .padding(.top, 8)
+    .padding(.top, 4)
+  }
+
+  /// Real floating windows, not drawings of them.
+  private var windows: some View {
+    HStack(spacing: 10) {
+      window { ToolPreview(setup: .init(kind: .pomodoro), isLive: false).equatable() }
+      window { ToolPreview(setup: .init(kind: .worldClock), isLive: false).equatable() }
+      window { Image("ExampleKoi").resizable().scaledToFill() }
+    }
+    .accessibilityHidden(true)
+  }
+
+  private func window<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+    Color.codCard.aspectRatio(16 / 9, contentMode: .fit).overlay(content: content).modifier(PictureFrame(radius: 12))
   }
 
   private var subtitle: String {
     if pro.isPro { return "Everything in Cod is unlocked." }
     if let feature { return "Floating \(feature.phrase) is part of Cod Pro, along with everything below." }
-    return "Float anything you're working from, not just images."
+    return "Float Pomodoro, scripts, videos, PDFs, documents and more. No ads."
   }
 
   private var features: some View {
     VStack(alignment: .leading, spacing: 14) {
+      Text("Everything in Pro").font(.headline).accessibilityAddTraits(.isHeader)
       ForEach(orderedFeatures) { item in
         HStack(alignment: .top, spacing: 14) {
           Image(systemName: item.icon)
@@ -80,7 +94,7 @@ struct ProView: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("pro-feature-\(item.rawValue)")
       }
-      Text("Always free: crop and float images and screenshots, the image Shortcuts for the Share Sheet and Back Tap, Copy Text, Translate, Scan Code, Recents and Safari Video.")
+      Text("Always free: crop and float images and screenshots, Timer, Stopwatch and Current Time, the image Shortcuts for the Share Sheet and Back Tap, Copy Text, Translate, Scan Code, Recents and Safari Video.")
         .font(.footnote).foregroundStyle(.secondary)
         .padding(.top, 4)
     }
@@ -107,7 +121,7 @@ struct ProView: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(16)
-    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    .background(Color.codCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
   }
 
   @ViewBuilder private var plans: some View {
@@ -192,7 +206,7 @@ struct ProView: View {
         Spacer(minLength: 0)
       }
       .padding(14)
-      .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+      .background(Color.codCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
       .overlay {
         RoundedRectangle(cornerRadius: 14, style: .continuous)
           .strokeBorder(selected ? Color.codActionBackground : .clear, lineWidth: 2)
@@ -205,16 +219,21 @@ struct ProView: View {
   }
 
   private var footer: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Button(isRestoring ? "Restoring…" : "Restore Purchases") { Task { await restore() } }
-        .disabled(isRestoring || isPurchasing)
-        .accessibilityIdentifier("pro-restore")
-      HStack(spacing: 16) {
-        Link("Terms of Use", destination: URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
-        if let privacy = Self.privacyPolicyURL { Link("Privacy Policy", destination: privacy) }
-      }
-      .font(.footnote)
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 18) { footerLinks }
+      VStack(alignment: .leading, spacing: 4) { footerLinks }
     }
+    .font(.footnote)
+  }
+
+  @ViewBuilder private var footerLinks: some View {
+    Button(isRestoring ? "Restoring…" : "Restore Purchases") { Task { await restore() } }
+      .frame(minHeight: 44)
+      .disabled(isRestoring || isPurchasing)
+      .accessibilityIdentifier("pro-restore")
+    Link("Terms of Use", destination: URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
+      .frame(minHeight: 44)
+    if let privacy = Self.privacyPolicyURL { Link("Privacy Policy", destination: privacy).frame(minHeight: 44) }
   }
 
   // MARK: Copy

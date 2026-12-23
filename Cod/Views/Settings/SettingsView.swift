@@ -20,7 +20,7 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CodForm {
                 proSection
                 shareSheetSection
                 floatTabSection
@@ -130,6 +130,10 @@ struct SettingsView: View {
                 } label: {
                     CodRowLabel("Set up fast floating", systemImage: "bolt")
                 }
+                NavigationLink { ShortcutIdeasView() } label: {
+                    CodRowLabel("Shortcut ideas", systemImage: "square.2.layers.3d")
+                }
+                .accessibilityIdentifier("settings-shortcut-ideas")
                 Toggle(
                     "One tap float",
                     isOn: Binding(
@@ -421,7 +425,7 @@ struct SettingsView: View {
             }
         } footer: {
             if !pro.isPro {
-                Text("Cropping and floating images, the image and screenshot Shortcuts, Copy Text, Translate and Scan Code are always free. Other Shortcuts need Pro when what they float does.")
+                Text("Cropping and floating images, Timer, Stopwatch, Current Time, the image and screenshot Shortcuts, Copy Text, Translate and Scan Code are always free. Other Shortcuts need Pro when what they float does.")
             } else if let note = pro.lifetimeRenewalNote {
                 Text(note).accessibilityIdentifier("settings-lifetime-renewal-note")
             }
@@ -458,7 +462,7 @@ struct ActionOrderView: View {
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
-        List {
+        CodList {
             Section {
                 ForEach(settings.actionOrder) { action in
                     HStack(spacing: 12) {
@@ -517,7 +521,7 @@ struct OCRLanguageView: View {
     @State private var available: [String] = []
 
     var body: some View {
-        List {
+        CodList {
             Section {
                 ForEach(available, id: \.self) { code in
                     Button {
@@ -576,7 +580,7 @@ struct CapabilitiesView: View {
     @EnvironmentObject private var pip: PiPPinController
 
     var body: some View {
-        List {
+        CodList {
             Section("Works") {
                 row("Crop any region of a screenshot", true)
                 row("Frozen image while you select", true)

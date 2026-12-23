@@ -12,7 +12,7 @@ struct FloatingLaunchView: View {
 
     var body: some View {
         ZStack {
-            Color(.systemGroupedBackground).ignoresSafeArea()
+            Color.codPage.ignoresSafeArea()
 
             GeometryReader { proxy in
                 ScrollView {

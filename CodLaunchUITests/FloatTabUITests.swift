@@ -36,7 +36,7 @@ final class FloatTabUITests: XCTestCase {
         capture("Float tab - a tool floated from its tile")
         let settings = cod.buttons["tool-stopwatch"]
         reveal(settings)
-        XCTAssertGreaterThanOrEqual(settings.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(settings.frame.height, 43.9)  // Frames can come back as 43.999…
         settings.tap()
         XCTAssertTrue(cod.navigationBars["Stopwatch"].waitForExistence(timeout: 5))
     }

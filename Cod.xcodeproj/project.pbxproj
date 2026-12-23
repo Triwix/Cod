@@ -107,6 +107,7 @@
 		794880A8F35B139BACEE8F7F /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F3F1EEBD0851E97868A321C /* SettingsView.swift */; };
 		79C7F8FDAB7EFB129C80F427 /* SharedImageInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3205D012BEC1EB67CED854E /* SharedImageInbox.swift */; };
 		7A2988172E99BAF0141658AE /* Toast.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDF6A9E824A47E70519A7194 /* Toast.swift */; };
+		7AA394FF2EBE2E5F3EA4DEA5 /* ShortcutIdeasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A61014F3FAF936B5063DB65 /* ShortcutIdeasView.swift */; };
 		7BA677F70DBAAF088F6E6B39 /* CodTimerAlarmMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = 695B11F136719BB0356A2954 /* CodTimerAlarmMetadata.swift */; };
 		7BD5F03C3B26671E7F0BEE58 /* AnnotateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F664D8AF03A3D573701E77C2 /* AnnotateView.swift */; };
 		7CF00B04E7E23CC95398DF70 /* QuickFloatLaunchRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4919BF7B4F37E572AA582B91 /* QuickFloatLaunchRoute.swift */; };
@@ -185,6 +186,7 @@
 		DD22A56F502B8D9DCB281758 /* TemporaryMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = E399C34FC9F91FC95CB97103 /* TemporaryMedia.swift */; };
 		DD8EE474949B9DCEE0525F23 /* CodControls.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = CEAF28A0F446BE8EBC685D86 /* CodControls.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		DFBCFECFEB35A6EF45CFCC81 /* FloatHomeSections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33AE9545DC952D845481E117 /* FloatHomeSections.swift */; };
+		E12FBD2104A172063BF16219 /* IntroductionPictures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 426C91A13E139EDB2FDD8259 /* IntroductionPictures.swift */; };
 		E21325781768EEE4760AE88C /* NewToolsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6CD13CB16009E47CA9208C7 /* NewToolsTests.swift */; };
 		E5A059C5826EA36279EB5B65 /* FloatingVisualTimers.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE503FC9C7B057F8450AD240 /* FloatingVisualTimers.swift */; };
 		E645BA3619DCDBC5410F8445 /* RecentLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4286E3A20023716F51984BB5 /* RecentLinks.swift */; };
@@ -327,6 +329,7 @@
 		415778936B5BA50E3E7C1BFB /* ActionBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionBar.swift; sourceTree = "<group>"; };
 		41E6E3CD4059C984EAD1EE8F /* ReadableImageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadableImageView.swift; sourceTree = "<group>"; };
 		42151C233125780C34D4B383 /* Fixtures */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Fixtures; path = CodTests/Fixtures; sourceTree = SOURCE_ROOT; };
+		426C91A13E139EDB2FDD8259 /* IntroductionPictures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntroductionPictures.swift; sourceTree = "<group>"; };
 		4286E3A20023716F51984BB5 /* RecentLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentLinks.swift; sourceTree = "<group>"; };
 		42BB1CD98B9B39562A829F0B /* LaunchHarnessApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchHarnessApp.swift; sourceTree = "<group>"; };
 		4318747BC57965A26187F1F3 /* ShortcutInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutInstaller.swift; sourceTree = "<group>"; };
@@ -362,6 +365,7 @@
 		67B695F5E96524C34B177525 /* Polish13Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Polish13Tests.swift; sourceTree = "<group>"; };
 		68BA39B5C92B1B4BB7A681DA /* SharePreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharePreferences.swift; sourceTree = "<group>"; };
 		695B11F136719BB0356A2954 /* CodTimerAlarmMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodTimerAlarmMetadata.swift; sourceTree = "<group>"; };
+		6A61014F3FAF936B5063DB65 /* ShortcutIdeasView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutIdeasView.swift; sourceTree = "<group>"; };
 		6BBFF39BC1757D71AA9FB908 /* FixtureVideo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FixtureVideo.swift; sourceTree = "<group>"; };
 		6C4EFA7ED7BF6D3CD00BDB50 /* Release18UITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Release18UITests.swift; sourceTree = "<group>"; };
 		6DE090BF7AC63F5514192BC4 /* LoopingClip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoopingClip.swift; sourceTree = "<group>"; };
@@ -493,9 +497,11 @@
 				A7E9F3CE25A16466FE889FDF /* FloatingIntroductionView.swift */,
 				8E1A69AC90327DD549C57FC2 /* FloatingLaunchView.swift */,
 				199549F9AEC602E9555201C7 /* HomeView.swift */,
+				426C91A13E139EDB2FDD8259 /* IntroductionPictures.swift */,
 				6DE090BF7AC63F5514192BC4 /* LoopingClip.swift */,
 				E77686AB62AA2F8EA42B8297 /* OneTapFloatGuide.swift */,
 				C9BBA185776FEC9CC741E37D /* PictureCards.swift */,
+				6A61014F3FAF936B5063DB65 /* ShortcutIdeasView.swift */,
 				4318747BC57965A26187F1F3 /* ShortcutInstaller.swift */,
 				81663EDC3794DE249FCF1ADD /* ToolTiles.swift */,
 			);
@@ -1263,6 +1269,7 @@
 				29D3DAFB885BF53CA76B8A74 /* HomePhotos.swift in Sources */,
 				EAF0C460D23087FCDFCFB184 /* HomeView.swift in Sources */,
 				6638D1B1A22B339270F785CB /* ImageProcessing.swift in Sources */,
+				E12FBD2104A172063BF16219 /* IntroductionPictures.swift in Sources */,
 				4F865AF9166FE1A675E3046C /* LiveFloatSource.swift in Sources */,
 				1EB4DB724ED070265709EBE5 /* LiveTextImageView.swift in Sources */,
 				3853720D9C6DAA23A3AF2CA0 /* LoopingClip.swift in Sources */,
@@ -1300,6 +1307,7 @@
 				96505893410C06EDB778B69A /* SharePreferences.swift in Sources */,
 				79C7F8FDAB7EFB129C80F427 /* SharedImageInbox.swift in Sources */,
 				E94E0898F6AAF10B091E43D3 /* SharedLinkHandoff.swift in Sources */,
+				7AA394FF2EBE2E5F3EA4DEA5 /* ShortcutIdeasView.swift in Sources */,
 				B21B587A0AC24F189222D745 /* ShortcutInstaller.swift in Sources */,
 				997F0032C20D96EEBDFD8108 /* Slideshow.swift in Sources */,
 				7350157A3CD11D1B4AF5C395 /* Snap.swift in Sources */,

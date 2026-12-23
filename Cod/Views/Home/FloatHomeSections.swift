@@ -142,7 +142,7 @@ struct RecentFloatsStrip: View {
 /// How to turn on and use the Safari extension.
 struct SafariVideoGuide: View {
   var body: some View {
-    List {
+    CodList {
       Section {
         Label("Float web videos from Safari", systemImage: "safari").font(.title3.weight(.semibold))
         Text("Cod's Safari extension adds a Float button to videos on web pages. Tap it and the video plays in Picture in Picture over other apps.")

@@ -61,7 +61,8 @@ notes cover the PiP host view and background location. See
 
 ## Cod Pro · 1.0 (32)
 
-Cod Pro unlocks live tools, the teleprompter and text cards, videos and GIFs,
+Cod Pro unlocks live tools (except Timer, Stopwatch and Current Time, free since
+December 23, 2026), the teleprompter and text cards, videos and GIFs,
 PDFs, image sets and saved cards. Pick monthly or yearly (each with a 7-day free
 trial) or lifetime. Cropping and floating images, the Shortcuts, Copy Text,
 Translate and Scan Code stay free. Setting up a Pro tool is free; only floating

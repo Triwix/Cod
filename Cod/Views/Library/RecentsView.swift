@@ -17,7 +17,7 @@ struct RecentsView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            CodList {
                 if let issue = store.storageIssue {
                     Section {
                         Text(issue).font(.footnote).foregroundStyle(.secondary)
@@ -87,6 +87,8 @@ struct RecentsView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.codPage)
             .floatingBar()
             .navigationTitle("Recents")
             .searchable(text: $query, prompt: "Search recents and recognized text")
@@ -189,11 +191,7 @@ struct RecentsView: View {
             onStar: { tools.toggleStar(item.id) },
             onFloat: { coordinator.floatRecent(item.configuration) }
         ) {
-            Image(systemName: item.configuration.kind.icon)
-                .font(.title3.weight(.medium)).foregroundStyle(Color.codActionBackground)
-                .frame(width: 52, height: 52)
-                .background(Color.codActionBackground.opacity(0.12),
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            ToolThumbnail(configuration: item.configuration)
         }
         .disabled(coordinator.isWorking)
         .contextMenu {
@@ -384,6 +382,59 @@ private struct RecentRow<Thumbnail: View>: View {
     }
 }
 
+/// A tool's floating window, drawn small and still. The tool's icon stands in
+/// until it's ready, or when a set's pages can't be read.
+struct ToolThumbnail: View {
+    let configuration: FloatingToolConfiguration
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var image: UIImage?
+
+    private struct Request: Equatable {
+        let configuration: FloatingToolConfiguration
+        let isDark: Bool
+    }
+
+    var body: some View {
+        ZStack {
+            Color(.tertiarySystemFill)
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous)).padding(2)
+            } else {
+                Image(systemName: configuration.kind.icon)
+                    .font(.title3.weight(.medium)).foregroundStyle(Color.codActionBackground)
+            }
+        }
+        .frame(width: 52, height: 52)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .task(id: Request(configuration: configuration, isDark: colorScheme == .dark)) {
+            image = await Self.picture(of: configuration, isDark: colorScheme == .dark)
+        }
+    }
+
+    static func picture(of configuration: FloatingToolConfiguration, isDark: Bool) async -> UIImage? {
+        let window: UIImage?
+        switch configuration.kind {
+        case .document: window = configuration.documentPages.first.flatMap(Slideshow.page(named:))
+        case .slideshow: window = configuration.slideNames.first.flatMap(Slideshow.image(named:))
+        default:
+            var shown = configuration
+            shown.interfaceStyle = isDark ? .dark : .light
+            shown.prompterCountdownEnabled = false
+            var still: SystemMetrics?
+            if configuration.kind == .speedometer {
+                still = SystemMetrics()
+                still?.speed = 0
+            }
+            window = FloatingToolRenderer.render(configuration: shown, elapsed: 0, date: .now, metrics: still)
+        }
+        guard let window, window.size.width > 0, window.size.height > 0 else { return nil }
+        let scale = min(1, 160 / max(window.size.width, window.size.height))
+        return await window.byPreparingThumbnail(
+            ofSize: CGSize(width: max(1, window.size.width * scale), height: max(1, window.size.height * scale)))
+    }
+}
+
 // MARK: - Detail
 
 struct SnapDetailView: View {
@@ -452,7 +503,7 @@ struct SnapDetailView: View {
                 }
                 .padding(16)
             }
-            .background(Color(.systemGroupedBackground))
+            .background(Color.codPage)
             .navigationTitle(snap.origin.label)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -521,7 +572,7 @@ struct SnapDetailView: View {
         .padding(14)
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground))
+                .fill(Color.codCard)
         )
     }
 
@@ -536,7 +587,7 @@ struct SnapDetailView: View {
         .padding(14)
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground))
+                .fill(Color.codCard)
         )
     }
 

@@ -18,12 +18,13 @@ struct ActionBar: View {
                             Image(systemName: action.systemImage)
                                 .font(.system(size: 17, weight: .semibold))
                                 .frame(width: 46, height: 40)
-                                .background(action.tint.opacity(0.22), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                .background(action == .float ? Color.codActionBackground : .white.opacity(0.12),
+                                            in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                        .strokeBorder(action.tint.opacity(0.35), lineWidth: 0.5)
+                                        .strokeBorder(.white.opacity(action == .float ? 0 : 0.18), lineWidth: 0.5)
                                 )
-                                .foregroundStyle(action.tint)
+                                .foregroundStyle(.white)
                             Text(action == .float ? primaryTitle ?? action.title : action.title)
                                 .font(.caption2.weight(.medium))
                                 .foregroundStyle(.white.opacity(0.85))

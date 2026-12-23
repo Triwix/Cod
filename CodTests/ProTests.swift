@@ -45,7 +45,10 @@ final class ProTests: XCTestCase {
     XCTAssertNil(ProPlan(productID: "cod.other"))
     XCTAssertEqual(ProPlan.yearly.productID, "cod.pro.yearly")
     XCTAssertFalse(ProPlan.lifetime.isSubscription)
-    XCTAssertEqual(ProFeature.forTool(.countdown), .tools)
+    for kind in [FloatingToolKind.countdown, .stopwatch, .clock] { XCTAssertNil(ProFeature.forTool(kind), kind.title) }
+    for kind in [FloatingToolKind.pomodoro, .event, .worldClock, .system] {
+      XCTAssertEqual(ProFeature.forTool(kind), .tools, kind.title)
+    }
     XCTAssertEqual(ProFeature.forTool(.speedometer), .tools)
     XCTAssertEqual(ProFeature.forTool(.teleprompter), .teleprompter)
     XCTAssertEqual(ProFeature.forTool(.document), .pdf)
@@ -66,7 +69,7 @@ final class ProTests: XCTestCase {
   func testFreeTierAsksForProInsteadOfFloatingTools() throws {
     let coordinator = makeCoordinator()
     coordinator.floatOnlyLaunch = true
-    coordinator.floatTool(FloatingToolSession(configuration: .init(kind: .countdown)))
+    coordinator.floatTool(FloatingToolSession(configuration: .init(kind: .pomodoro)))
     XCTAssertEqual(coordinator.proPrompt?.feature, .tools)
     XCTAssertFalse(coordinator.isWorking, "Nothing starts floating")
     XCTAssertFalse(coordinator.floatOnlyLaunch, "The app shows itself so the Pro screen is visible")
@@ -84,6 +87,16 @@ final class ProTests: XCTestCase {
     coordinator.proPrompt = nil
     XCTAssertFalse(coordinator.unlocks(.video))
     XCTAssertEqual(coordinator.proPrompt?.feature, .video)
+  }
+
+  func testEverydayTimeToolsFloatWithoutPro() {
+    for kind in [FloatingToolKind.countdown, .stopwatch, .clock] {
+      let coordinator = makeCoordinator()
+      coordinator.floatTool(FloatingToolSession(configuration: .init(kind: kind)))
+      XCTAssertNil(coordinator.proPrompt, kind.title)
+      coordinator.floatTool(FloatingToolSession(configuration: .init(kind: kind)), feature: .savedCards)
+      XCTAssertEqual(coordinator.proPrompt?.feature, .savedCards, "Saved presets stay Pro")
+    }
   }
 
   func testInvalidToolsReportTheProblemBeforeAskingForPro() {

@@ -81,7 +81,7 @@ struct HomeView: View {
                     }
                 }
             }
-            .codFormStyle(page: .codPage)
+            .codFormStyle()
             .floatingBar()
             .onAppear { coordinator.isFloatListVisible = true; isOnScreen = true; textDraft = ToolSetup.textDraft() }
             .onDisappear { coordinator.isFloatListVisible = false; isOnScreen = false }
@@ -199,7 +199,7 @@ struct HomeView: View {
             }
             .modifier(OpenRow())
         } header: {
-            Text(pro.isPro ? "Tap a picture or tool to float it." : "Tap a picture to float it.")
+            Text("Tap a picture or tool to float it.")
                 .font(.subheadline).fontWeight(.regular).foregroundStyle(Color(.secondaryLabel)).textCase(nil)
                 .listRowInsets(OpenRow.captionInsets)
         } footer: {
@@ -402,7 +402,7 @@ struct HomeView: View {
     private func toolTile(_ kind: FloatingToolKind) -> some View {
         let setup = ToolSetup.current(kind)
         return ToolTile(
-            title: kind.title, name: kind.rawValue, isPro: true, isFloating: isFloating(kind),
+            title: kind.title, name: kind.rawValue, isPro: ProFeature.forTool(kind) != nil, isFloating: isFloating(kind),
             isEnabled: !coordinator.isWorking,
             onTap: { float(setup) }, onSettings: { destination = .tool(kind) }
         ) { ToolPreview(setup: setup, isLive: isLive).equatable() }
@@ -413,12 +413,13 @@ struct HomeView: View {
     }
 
     /// Floats what the tile shows. A tool that needs an answer first opens its
-    /// editor, and so does every tool without Pro: setting up stays free.
+    /// editor, and so does a Pro tool without Pro: setting up stays free.
     private func float(_ setup: FloatingToolConfiguration) {
         if isFloating(setup.kind) { coordinator.route = .init(kind: .nowFloating); return }
         let location = CLLocationManager().authorizationStatus
         let canReadSpeed = location == .authorizedWhenInUse || location == .authorizedAlways
-        guard pro.isPro, ToolSetup.isReadyToFloat(setup, canReadSpeed: canReadSpeed) else {
+        guard pro.isPro || ProFeature.forTool(setup.kind) == nil,
+              ToolSetup.isReadyToFloat(setup, canReadSpeed: canReadSpeed) else {
             destination = .tool(setup.kind)
             return
         }

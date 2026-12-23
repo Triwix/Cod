@@ -68,21 +68,6 @@ enum SnapAction: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    var tint: Color {
-        switch self {
-        case .float: return .red
-        case .pin: return .orange
-        case .copyImage: return .blue
-        case .copyText: return .teal
-        case .save: return .green
-        case .share: return .indigo
-        case .qr: return .purple
-        case .translate: return .pink
-        case .annotate: return .yellow
-        case .upload: return .cyan
-        }
-    }
-
     /// Floating is the primary action. Retired actions aren't in new defaults.
     static let defaultOrder: [SnapAction] = [
         .float, .copyImage, .copyText, .save, .share, .qr, .translate, .annotate,

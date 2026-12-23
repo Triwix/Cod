@@ -35,7 +35,7 @@ enum ProFeature: String, Identifiable, CaseIterable {
 
   var detail: String {
     switch self {
-    case .tools: return "Timers, clocks, Pomodoro, Countdown To, System Monitor and Speedometer, in any window shape"
+    case .tools: return "Pomodoro, Countdown To, World Clock, System Monitor and Speedometer, in any window shape"
     case .teleprompter: return "Scripts that scroll, or step by word or line"
     case .textCards: return "Notes and text read from photos"
     case .video: return "Your videos and GIFs: crop, change speed, repeat a section. Web links: open the page in Cod and float its video, where the site allows it"
@@ -47,7 +47,7 @@ enum ProFeature: String, Identifiable, CaseIterable {
 
   var icon: String {
     switch self {
-    case .tools: return "timer"
+    case .tools: return "gauge.with.dots.needle.33percent"
     case .teleprompter: return "text.alignleft"
     case .textCards: return "note.text"
     case .video: return "film"
@@ -57,12 +57,15 @@ enum ProFeature: String, Identifiable, CaseIterable {
     }
   }
 
-  static func forTool(_ kind: FloatingToolKind) -> ProFeature {
+  /// The feature a tool needs, or nil for the everyday time tools, which are
+  /// free. A saved preset of any tool is still `savedCards`.
+  static func forTool(_ kind: FloatingToolKind) -> ProFeature? {
     switch kind {
+    case .countdown, .stopwatch, .clock: return nil
     case .teleprompter: return .teleprompter
     case .document: return .pdf
     case .slideshow: return .imageSets
-    default: return .tools
+    case .pomodoro, .event, .worldClock, .system, .speedometer: return .tools
     }
   }
 }

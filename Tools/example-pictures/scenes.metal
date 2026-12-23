@@ -180,3 +180,54 @@ kernel void pancakes(device float4*o[[buffer(0)]],constant U&u[[buffer(1)]],uint
     th*=al; float3 Lr=normalize(L0+.30*(float3(rnd(s),rnd(s),rnd(s))*2-1)); float nl=dot(n,Lr); float wrap=(m==1||m==3)?.12:0.; nl=(nl+wrap)/(1+wrap); if(nl>0){ int k; if(hit(ro,Lr,k)<0) col+=th*nl*float3(2.35,2.0,1.6); }
     rd=cosd(n,s); spec=false; }
   col=min(col,float3(6.)); float v=1-.10*dot(uv,uv); o[g.y*uint(u.res.x)+g.x]+=float4(col*v,1); }
+
+// ---------------- the back of a phone (path traced). Original model: no logo, no traced product photo.
+static float rr2(float2 p,float2 b,float r){ float2 q=abs(p)-b+r; return length(max(q,0.))+min(max(q.x,q.y),0.)-r; }
+static float slab(float d2,float z,float h,float e){ float2 d=float2(d2,abs(z)-h)+e; return min(max(d.x,d.y),0.)+length(max(d,0.))-e; }
+constant float2 LC[3]={float2(-2.08,6.23),float2(-2.08,4.33),float2(-.42,5.28)};
+constant float PT=.72; // top of the camera plateau
+static float phone(float3 p,thread int&m){
+  float b=slab(rr2(p.xy,float2(3.60,7.50),1.28),p.z,.44,.30);
+  float pl=slab(rr2(p.xy-float2(0,5.28),float2(3.30,1.96),1.42),p.z-.36,.36,.14); float d=smin(b,pl,.20); m=1;
+  float g=rr2(p.xy-float2(0,-2.02),float2(3.22,5.10),.98); if(p.z>0&&g<.012){ d=max(d,-max(abs(g)-.012,.425-p.z)); if(g<-.010&&p.z>.40) m=2; }
+  for(int s=-1;s<=1;s+=2){ float by=s<0?3.1:2.6, bh=s<0?.62:.98; float k=slab(rr2(float2(p.y-by,p.z),float2(bh,.13),.13),p.x-s*3.60,.045,.03); if(k<d){d=k;m=1;} }
+  { float k=slab(rr2(float2(p.y-1.3,p.z),float2(.62,.13),.13),p.x+3.60,.045,.03); if(k<d){d=k;m=1;} }
+  for(int i=0;i<3;i++){ float l=length(p.xy-LC[i]); float o=slab(l-.86,p.z-PT,.17,.055); o=max(o,-slab(l-.715,p.z-PT-.17,.05,.01)); if(o<d){d=o;m=3;}
+    float gl=slab(l-.715,p.z-PT,.135,.01); if(gl<d){d=gl;m=4;} }
+  float f=slab(length(p.xy-float2(2.25,6.25))-.36,p.z-PT,.012,.008); if(f<d){d=f;m=5;}
+  float li=slab(length(p.xy-float2(2.25,4.32))-.36,p.z-PT,.012,.008); if(li<d){d=li;m=6;}
+  float mi=length(p.xy-float2(2.25,5.29))-.075; if(mi<.0&&p.z>PT-.02&&d<.01) m=7;
+  return d; }
+static float hitP(float3 ro,float3 rd,thread int&m){ float t=.004; for(int i=0;i<260;i++){ int k; float d=phone(ro+rd*t,k); if(d<.0007){m=k;return t;} t+=d*.85; if(t>60) break; } return -1; }
+static float3 nrmP(float3 p){ int k; float2 e=float2(.0015,0); return normalize(float3(phone(p+e.xyy,k)-phone(p-e.xyy,k),phone(p+e.yxy,k)-phone(p-e.yxy,k),phone(p+e.yyx,k)-phone(p-e.yyx,k))); }
+static float box1(float3 d,float3 c,float3 u,float3 v,float a,float b,float s){ float k=dot(d,c); if(k<=0) return 0; float x=abs(dot(d,u)/k),y=abs(dot(d,v)/k); return smoothstep(a+s,a-s,x)*smoothstep(b+s,b-s,y); }
+static float3 studio(float3 d){ // big key at upper left, tall strip at right, soft top fill
+  float3 c=mix(float3(.020,.028,.060),float3(.10,.13,.22),smoothstep(-.6,1.,d.y));
+  float3 k=normalize(float3(-.62,.52,.62)),ku=normalize(cross(float3(0,1,0),k)),kv=cross(k,ku); c+=float3(5.4,5.5,5.8)*box1(d,k,ku,kv,.52,.40,.05);
+  float3 s=normalize(float3(.90,.12,.40)),su=normalize(cross(float3(0,1,0),s)),sv=cross(s,su); c+=float3(3.6,4.1,5.2)*box1(d,s,su,sv,.13,1.1,.04);
+  float3 t=normalize(float3(.15,.95,.30)),tu=normalize(cross(float3(0,0,1),t)),tv=cross(t,tu); c+=float3(1.5,1.6,1.8)*box1(d,t,tu,tv,.9,.35,.10); return c; }
+static float3 rotP(float3 v,bool inv){ float a=.36,b=-.13,c=.075; if(inv){ a=-a;b=-b;c=-c; }
+  if(inv){ v.xy=float2(cos(c)*v.x-sin(c)*v.y,sin(c)*v.x+cos(c)*v.y); v.yz=float2(cos(b)*v.y-sin(b)*v.z,sin(b)*v.y+cos(b)*v.z); v.xz=float2(cos(a)*v.x+sin(a)*v.z,-sin(a)*v.x+cos(a)*v.z); }
+  else { v.xz=float2(cos(a)*v.x+sin(a)*v.z,-sin(a)*v.x+cos(a)*v.z); v.yz=float2(cos(b)*v.y-sin(b)*v.z,sin(b)*v.y+cos(b)*v.z); v.xy=float2(cos(c)*v.x-sin(c)*v.y,sin(c)*v.x+cos(c)*v.y); } return v; }
+kernel void phoneback(device float4*o[[buffer(0)]],constant U&u[[buffer(1)]],uint2 g[[thread_position_in_grid]]){
+  uint s=g.x*1973u+g.y*9277u+uint(u.idx)*26699u+1u; rngn(s); float2 uv=(2*(float2(g)+float2(rnd(s),rnd(s)))-u.res)/u.res.y; uv.y=-uv.y;
+  float3 ro=float3(0,2.05,34.), rd=normalize(float3(uv*.205,-1.)); float3 col=0,th=1; const float WZ=-2.6;
+  for(int b=0;b<6;b++){ int m=0; float3 lo=rotP(ro,true),ld=rotP(rd,true); float t=hitP(lo,ld,m); float tw=rd.z<0?(WZ-ro.z)/rd.z:-1.;
+    if(t<0&&tw<=0){ col+=th*studio(rd); break; }
+    float3 n,p; if(t<0||(tw>0&&tw<t)){ m=9; p=ro+rd*tw; n=float3(0,0,1); } else { p=ro+rd*t; n=normalize(rotP(nrmP(lo+ld*t),false)); }
+    float3 lp=lo+ld*t; if(dot(n,rd)>0) n=-n; float c=clamp(-dot(rd,n),0.,1.); float f5=pow(1-c,5.);
+    float3 al=0,F=.04+.96*f5; float rough=.05; bool metal=false;
+    if(m==1){ metal=true; F=mix(float3(.115,.195,.39),float3(1),f5); rough=.34; }
+    else if(m==2){ al=float3(.030,.066,.175); rough=.30; F=.045+.7*f5; }
+    else if(m==3){ metal=true; F=mix(float3(.17,.25,.44),float3(1),f5); rough=.14; }
+    else if(m==4){ float3 q=lp+ld*(.38/max(.2,-ld.z)); int k=0; for(int i=1;i<3;i++) if(length(lp.xy-LC[i])<length(lp.xy-LC[k])) k=i; float r=length(q.xy-LC[k]),r0=length(lp.xy-LC[k]);
+      float3 e=float3(.004,.005,.009); e+=float3(.030,.034,.048)*smoothstep(.02,0.,abs(r-.50)); e+=float3(.022,.026,.040)*smoothstep(.02,0.,abs(r-.40)); e=mix(e,float3(.0015),smoothstep(.27,.25,r));
+      e+=float3(.10,.05,.20)*smoothstep(.20,0.,length(q.xy-LC[k]-float2(-.07,.08)))*.55; e+=float3(.02,.13,.12)*smoothstep(.10,0.,length(q.xy-LC[k]-float2(.10,-.10)))*.6; e=mix(e,float3(.003),smoothstep(.60,.66,r0)); col+=th*e; rough=.0; F=.034+.966*f5; }
+    else if(m==5){ float r=length(lp.xy-float2(2.25,6.25)); al=float3(.80,.76,.62)*(.82+.18*cos(r*95.)); rough=.06; }
+    else if(m==6){ al=float3(.006); rough=.02; } else if(m==7){ col+=0; break; }
+    else { float v=1-.5*smoothstep(3.,14.,length(p.xy-float2(-2.,5.))); al=float3(.0085,.0125,.040)*v; F=0; }
+    ro=p+n*.003; float pf=metal?1.:clamp(max(F.x,max(F.y,F.z)),0.,1.);
+    if(rnd(s)<pf){ th*=F/pf; float3 h=normalize(n+rough*cosd(n,s)*.9*(rough>0?1.:0.)); if(rough<=0) h=n; rd=reflect(rd,h); if(dot(rd,n)<=0) rd=normalize(rd-2*dot(rd,n)*n); }
+    else { if(m==4) break; th*=al/max(1e-3,1-pf)*(1-pf); rd=cosd(n,s); }
+  }
+  col=min(col,float3(8.)); col=aces(col*1.12); float l=dot(col,float3(.25,.65,.10)); col=max(mix(float3(l),col,1.08),0.); o[g.y*uint(u.res.x)+g.x]+=float4(col,1); }

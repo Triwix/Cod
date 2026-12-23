@@ -6,7 +6,7 @@ struct OneTapFloatGuide: View {
     @State private var installingShortcut: FloatShortcut?
 
     var body: some View {
-        List {
+        CodList {
             Section {
                 Label("Your image. Over any app.", systemImage: "pip.enter").font(.title2.weight(.semibold))
                 Text(
@@ -14,13 +14,6 @@ struct OneTapFloatGuide: View {
                 )
                 .foregroundStyle(.secondary)
             }
-
-            Section {
-                Text("Cod opens to start Picture in Picture. After it appears, open another app yourself; Cod doesn't switch apps for you.")
-                Text("The Cod app icon in Share runs a small extension, not the full Cod app. iOS doesn't let that extension launch Cod directly. A Shortcut or system control can open Cod; tapping a notification or opening Cod yourself also works.")
-                Text("For the fewest steps from a shared image, use Float with Cod in the Share action list below the app icons. One tap float only skips cropping—it doesn't change how iOS opens apps.")
-                Text("Cod uses the most direct supported route for each entry point, without private app-launch tricks. These steps follow iOS's app-opening rules; they're not an extra confirmation needed by Cod.")
-            } header: { Text("Why these steps?") }
 
             Section {
                 shortcutButton(.shareImage)
@@ -77,6 +70,14 @@ struct OneTapFloatGuide: View {
             }
 
             Section {
+                NavigationLink { ShortcutIdeasView() } label: {
+                    CodRowLabel("Shortcut ideas", systemImage: "square.2.layers.3d",
+                                detail: "Siri, the Action Button and automations")
+                }
+                .accessibilityIdentifier("guide-shortcut-ideas")
+            }
+
+            Section {
                 step(1, "Take a screenshot and let it finish saving to **Photos**.")
                 step(2, "In **Control Center**, hold an empty area → **Add a Control** → search **Cod**.")
                 step(
@@ -121,6 +122,13 @@ struct OneTapFloatGuide: View {
                     "The Cod app icon cannot automatically open Cod. Focus, summaries and banner settings can hide or delay notifications. Failed requests stay available for explicit retry. No image preview is included in the notification."
                 )
             }
+
+            Section {
+                Text("Cod opens to start Picture in Picture. After it appears, open another app yourself; Cod doesn't switch apps for you.")
+                Text("The Cod app icon in Share runs a small extension, not the full Cod app. iOS doesn't let that extension launch Cod directly. A Shortcut or system control can open Cod; tapping a notification or opening Cod yourself also works.")
+                Text("For the fewest steps from a shared image, use Float with Cod in the Share action list below the app icons. One tap float only skips cropping—it doesn't change how iOS opens apps.")
+                Text("Cod uses the most direct supported route for each entry point, without private app-launch tricks. These steps follow iOS's app-opening rules; they're not an extra confirmation needed by Cod.")
+            } header: { Text("Why these steps?") }
 
             Section {
                 Button("Open Shortcuts", systemImage: "arrow.up.forward.app") {

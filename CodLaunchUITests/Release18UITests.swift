@@ -22,7 +22,7 @@ final class Release18UITests: XCTestCase {
     XCTAssertTrue(cod.buttons["choose-photo"].exists, "Setup must not block normal floating")
     open.tap()
     XCTAssertTrue(cod.buttons["skip-introduction"].waitForExistence(timeout: 5))
-    XCTAssertTrue(cod.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Try a float'")).firstMatch.exists)
+    XCTAssertTrue(cod.staticTexts["All of it, or just a part"].exists)
     capture("Optional first-run introduction")
     cod.buttons["skip-introduction"].tap()
     XCTAssertFalse(open.exists)
@@ -56,6 +56,106 @@ final class Release18UITests: XCTestCase {
     capture("Introduction - largest text and finish")
     finish.tap()
     XCTAssertFalse(cod.buttons["open-introduction"].exists)
+  }
+
+  func testIntroductionOpensOnceOnTheFirstPlainLaunch() {
+    cod.launchArguments = ["--first-launch"]
+    cod.launch()
+    let next = cod.buttons["continue-introduction"]
+    XCTAssertTrue(next.waitForExistence(timeout: 8), "The first launch shows the introduction by itself")
+    let photos = cod.buttons["choose-photo"]
+    XCTAssertFalse(photos.exists && photos.isHittable, "It covers the tabs")
+    for (index, title) in ["All of it, or just a part", "Float it over any app", "Tap the back to snip", "Start it from anywhere"].enumerated() {
+      XCTAssertTrue(cod.staticTexts[title].waitForExistence(timeout: 5), title)
+      _ = cod.staticTexts["none"].waitForExistence(timeout: 1.5)
+      capture("Introduction \(index + 1)")
+      if index < 3 { next.tap() }
+    }
+    cod.buttons["intro-shortcut-ideas"].tap()
+    XCTAssertTrue(cod.navigationBars["Shortcut Ideas"].waitForExistence(timeout: 5))
+    capture("Shortcut ideas 1")
+    cod.swipeUp()
+    capture("Shortcut ideas 2")
+    cod.swipeUp()
+    capture("Shortcut ideas 3")
+    cod.navigationBars.buttons.firstMatch.tap()
+    let finish = cod.buttons["finish-introduction"]
+    XCTAssertTrue(finish.waitForExistence(timeout: 5))
+    finish.tap()
+    XCTAssertTrue(cod.buttons["choose-photo"].waitForExistence(timeout: 5))
+    XCTAssertFalse(cod.buttons["open-introduction"].exists)
+    cod.terminate()
+    cod.launchArguments = []
+    cod.launch()
+    XCTAssertTrue(cod.buttons["choose-photo"].waitForExistence(timeout: 8))
+    XCTAssertFalse(next.waitForExistence(timeout: 2), "It never opens by itself again")
+  }
+
+  func testAFileOpenedOnTheFirstLaunchComesBeforeTheIntroduction() {
+    cod.launchArguments = ["--first-launch"]
+    cod.launch()
+    XCTAssertTrue(cod.buttons["continue-introduction"].waitForExistence(timeout: 8))
+    let lab = XCUIApplication()
+    lab.launchArguments = []
+    lab.launch()
+    lab.buttons["Open Test PDF In"].tap()
+    selectCod(in: lab)
+    XCTAssertTrue(cod.segmentedControls["pdf-mode"].waitForExistence(timeout: 8), cod.debugDescription)
+    XCTAssertFalse(cod.buttons["continue-introduction"].exists)
+  }
+
+  func testProShowsPricesAndTheButtonWithoutScrolling() {
+    for look in ["--dark-ui-test", "--light"] {
+      cod.launchArguments = ["--launch-ui-test", "--free-tier-ui-test", look]
+      cod.launch()
+      let open = cod.buttons["home-pro"]
+      XCTAssertTrue(open.waitForExistence(timeout: 8))
+      open.tap()
+      XCTAssertTrue(cod.buttons["pro-close"].waitForExistence(timeout: 5))
+      // Plans load from the StoreKit file only when the scheme provides it.
+      if cod.buttons["pro-purchase"].waitForExistence(timeout: 6) {
+        XCTAssertTrue(cod.buttons["pro-purchase"].isHittable)
+      }
+      XCTAssertTrue(cod.buttons["pro-restore"].isHittable)
+      capture("Pro \(look)")
+      cod.terminate()
+    }
+    cod.launchArguments = ["--launch-ui-test"]  // Leaves the test tier on Pro.
+    cod.launch()
+  }
+
+  func testCropBarHasOneBlueButton() throws {
+    cod.launchArguments = ["--launch-ui-test"]
+    cod.launch()
+    // Needs a photo and access to it; `simctl addmedia` and `simctl privacy` set both.
+    let crop = cod.buttons["crop-home-photo-1"]
+    guard crop.waitForExistence(timeout: 4) else { throw XCTSkip("No photos on this simulator.") }
+    crop.tap()
+    XCTAssertTrue(cod.buttons["cancel-selection"].waitForExistence(timeout: 8))
+    capture("Crop bar")
+    cod.buttons["cancel-selection"].tap()
+  }
+
+  func testCodColorsReachEveryScreen() {
+    for look in ["--dark-ui-test", "--light"] {
+      cod.launchArguments = ["--launch-ui-test", look]
+      cod.launch()
+      XCTAssertTrue(cod.buttons["choose-photo"].waitForExistence(timeout: 8))
+      cod.buttons["Floating guide & setup"].tap()
+      capture("Guide \(look)")
+      cod.navigationBars.buttons.firstMatch.tap()
+      cod.tabBars.buttons["Recents"].tap()
+      capture("Recents \(look)")
+      cod.tabBars.buttons["Settings"].tap()
+      capture("Settings \(look)")
+      cod.tabBars.buttons["Float"].tap()
+      let timer = cod.buttons["tool-countdown"]
+      reveal(timer)
+      timer.tap()
+      XCTAssertTrue(cod.staticTexts["floating-preview-label"].waitForExistence(timeout: 5))
+      capture("Timer \(look)")
+      cod.terminate()
+    }
   }
 
   func testCancellingFilesDoesNotShowAnImportError() {

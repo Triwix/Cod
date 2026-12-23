@@ -28,7 +28,10 @@ final class Build32UITests: XCTestCase {
     }
 
     func testFreeTierPreviewsToolsAndAsksForProOnlyWhenFloating() {
-        let tile = cod.buttons["tool-countdown"]
+        let timer = cod.buttons["tool-countdown"]
+        reveal(timer)
+        XCTAssertNotEqual(timer.value as? String, "Pro", "Timer is free")
+        let tile = cod.buttons["tool-pomodoro"]
         reveal(tile)
         XCTAssertEqual(tile.value as? String, "Pro", "Pro tools carry a badge")
         tile.tap()
@@ -43,7 +46,7 @@ final class Build32UITests: XCTestCase {
         XCTAssertTrue(cod.buttons["pro-restore"].exists)
         XCTAssertTrue(cod.links["Terms of Use"].exists || cod.buttons["Terms of Use"].exists)
         XCTAssertFalse(cod.staticTexts["Floating"].exists, "Nothing floated")
-        capture("32 - Pro screen from a timer")
+        capture("32 - Pro screen from Pomodoro")
         cod.buttons["pro-close"].tap()
         XCTAssertFalse(subtitle.waitForExistence(timeout: 2))
         XCTAssertTrue(float.exists, "Closing returns to the editor")

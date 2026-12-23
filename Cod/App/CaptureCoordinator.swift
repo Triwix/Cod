@@ -50,7 +50,7 @@ final class CaptureCoordinator: ObservableObject {
     @Published var toast: Toast?
     @Published var isWorking = false
     /// Invalidates asynchronous document loads when another explicit input wins.
-    private(set) var explicitInputID = UUID()
+    @Published private(set) var explicitInputID = UUID()
     var isFloatListVisible = true
     @Published private(set) var sharedImages: [SharedImageInbox.Entry] = []
     @Published private(set) var sharedInboxError: String?
@@ -789,7 +789,7 @@ final class CaptureCoordinator: ObservableObject {
     func floatTool(_ session: FloatingToolSession, feature: ProFeature? = nil) {
         do { try session.configuration.validate() }
         catch { toast = .failure("Couldn't start tool", error.localizedDescription); return }
-        guard unlocks(feature ?? .forTool(session.configuration.kind)) else { return }
+        if let needed = feature ?? .forTool(session.configuration.kind), !unlocks(needed) { return }
         prioritizeExplicitInput()
         // Stop the previous source before registering the new attempt: its
         // idle notification must not finish this request by mistake.

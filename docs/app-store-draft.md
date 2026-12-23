@@ -19,8 +19,8 @@ Character limits: name and subtitle 30 each, promotional text 170, keywords
 Take a screenshot, crop the part you need and float it over any app. Copy or
 translate its text, run it from Back Tap or Shortcuts. No ads, no tracking.
 
-**Keywords (97):**
-`pip,picture in picture,overlay,reference,copy text,scan,qr,barcode,shortcut,back tap,teleprompter`
+**Keywords (93):**
+`pip,picture in picture,overlay,copy text,timer,notes,video,multitasking,back tap,teleprompter`
 (The name and subtitle are already indexed, so their words aren't repeated.
 Don't use other apps' names.)
 
@@ -48,7 +48,7 @@ Don't use other apps' names.)
 >   Photos.
 > • Say "Crop my latest screenshot with Cod" to jump straight to cropping.
 > • Build your own: Crop With Cod and Float With Cod work in any Shortcut. With
->   Cod Pro, so do timers, tools, text, videos and documents.
+>   Cod Pro, so do Pro tools, text, videos and documents.
 > • Control Center, Lock Screen and Action Button controls float your latest
 >   screenshot (iOS 18 or later).
 >
@@ -64,15 +64,15 @@ Don't use other apps' names.)
 > Your own videos at the speed you want, cropped, or with one section on repeat.
 > Web videos from a link. Word, PowerPoint and Keynote files flipped page by page.
 > Notes and teleprompter scripts, PDFs you can flip through page by page, image
-> sets, videos and GIFs. A timer, stopwatch, Pomodoro, a countdown to any date,
-> a clock and a world clock. A system monitor with the readings you pick:
+> sets, videos and GIFs. Pomodoro, a countdown to any date and a world clock.
+> A system monitor with the readings you pick:
 > battery, thermal state, network speed, storage, memory and CPU. A speedometer.
 > Make the floating window wide, square or tall, and save setups for widgets
 > and Control Center.
 >
 > Try Cod Pro free for 7 days with a monthly or yearly subscription, or buy it
 > once with Lifetime. The trial is for new subscribers. Cropping, floating images
-> and screenshots, their Shortcuts, Copy Text, Translate and Scan Code are always
+> and screenshots, Timer, Stopwatch, Current Time, their Shortcuts, Copy Text, Translate and Scan Code are always
 > free. Float web videos from Safari with
 > the free Float Video extension.
 >
@@ -115,18 +115,19 @@ Submit the products together with the app version.
 **Free:**
 - crop and float images and screenshots
 - the Share and Back Tap Shortcuts, and the actions for images and screenshots
+- Timer, Stopwatch and Current Time, in any window shape
 - Copy Text, Translate and Scan Code
 - Recents with stars
 - Safari Video
 
 **Pro:**
-- live tools and window shapes
+- live tools and their window shapes: Pomodoro, Countdown To, World Clock, System Monitor and Speedometer
 - Teleprompter and text cards
 - videos and GIFs, and web videos opened from a link
 - PDFs and documents, including a crop of a page (cropping, copying and saving one is free)
 - image sets
 - saved cards and presets, including their widgets, controls and Shortcut action
-- the Shortcuts actions for timers, tools, text, PDF pages, videos, links and documents
+- the Shortcuts actions for Pro tools, text, PDF pages, videos, links and documents
 
 Setting up a Pro tool is free; only floating it asks for Pro.
 
@@ -141,14 +142,14 @@ show content in the Simulator.
 3. Shortcuts: Float → Guide & setup (top right) offers three ready-made Shortcuts. "Float with Cod" appears in Photos' share sheet under the app icons. "Screenshot and Crop with Cod" can be assigned to Back Tap in Settings → Accessibility → Touch.
 
 **Cod Pro:**
-- Tap any tool (for example Float → Timer), then Float Timer, to open the Pro screen.
+- Tap a tool with a Pro badge (for example Float → Pomodoro), then its Float button, to open the Pro screen.
 - It also opens from Settings → Cod Pro.
 - Use the sandbox account to start the 7-day trial or buy Lifetime.
 - Restore Purchases is on the Pro screen and in Settings.
 - Buying Lifetime doesn't cancel a subscription, so Cod says so while one still renews and keeps Manage Subscription available.
 
 **Shortcuts actions:**
-- Float Timer, Float Tool, Float Text, Float PDF Page and Float Video open Cod and start floating. Open Document opens the file's screen, ready to float. Without Pro, the Pro screen appears.
+- Float Timer, Float Tool, Float Text, Float PDF Page and Float Video open Cod and start floating. Open Document opens the file's screen, ready to float. Without Pro, the Pro screen appears for anything but Timer, Stopwatch and Current Time.
 - Stop Floating closes a window that Cod started. Windows started by a web page in Video from a Link or in Safari belong to the web view or Safari, so close those from the window.
 
 **Video from a Link:** the page opens in a WKWebView that keeps no cookies. Float asks the page's own video player to start Picture in Picture; some sites don't allow it, and Cod says so.

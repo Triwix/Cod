@@ -26,6 +26,7 @@ final class NotificationFlowTests: XCTestCase {
 
     private func exerciseNotification(cold: Bool, crop: Bool, manual: Bool = false) {
         continueAfterFailure = false
+        cod.launchArguments = ["--launch-ui-test"]
         cod.launch()
         cod.tabBars.buttons["Settings"].tap()
         let wholeImage = cod.switches["One tap float"]

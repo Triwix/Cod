@@ -15,7 +15,7 @@ struct AnnotateView: View {
             GeometryReader { proxy in
                 let displaySize = fittedSize(in: proxy.size)
                 ZStack {
-                    Color(.systemGroupedBackground)
+                    Color.codPage
 
                     ZStack {
                         Image(uiImage: image)

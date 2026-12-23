@@ -82,10 +82,10 @@ private struct CodFormStyle: ViewModifier {
 }
 
 extension View {
-    func codFormStyle(page: Color = Color(.systemGroupedBackground)) -> some View { modifier(CodFormStyle(page: page)) }
+    func codFormStyle(page: Color = .codPage) -> some View { modifier(CodFormStyle(page: page)) }
 }
 
-/// The Float tab's page and cards: pale water, or the app icon's navy.
+/// Cod's page and cards on every screen: pale water, or the app icon's navy.
 extension Color {
   static let codPage = dynamic(light: (0.902, 0.941, 0.953), dark: (0.055, 0.071, 0.169))
   static let codCard = dynamic(light: (1, 1, 1), dark: (0.114, 0.137, 0.275))
@@ -96,4 +96,16 @@ extension Color {
       return UIColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
     })
   }
+}
+
+/// A List whose rows are Cod's cards. A row can still set its own background.
+struct CodList<Content: View>: View {
+  @ViewBuilder var content: () -> Content
+  var body: some View { List { Group(content: content).listRowBackground(Color.codCard) } }
+}
+
+/// A Form whose rows are Cod's cards.
+struct CodForm<Content: View>: View {
+  @ViewBuilder var content: () -> Content
+  var body: some View { Form { Group(content: content).listRowBackground(Color.codCard) } }
 }

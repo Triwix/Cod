@@ -11,7 +11,7 @@ struct SelectionAdjustmentView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CodForm {
                 Section {
                     ForEach(SelectionEdge.allCases, id: \.self) { edge in
                         Stepper(value: Binding(

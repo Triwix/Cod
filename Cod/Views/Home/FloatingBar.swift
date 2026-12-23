@@ -150,7 +150,7 @@ struct NowFloatingView: View {
   private var isEmpty: Bool { !isFloating && alarms.records.isEmpty && visualTimers.sessions.isEmpty }
 
   var body: some View {
-    List {
+    CodList {
       if isFloating {
         Section {
           ActiveSessionCard()

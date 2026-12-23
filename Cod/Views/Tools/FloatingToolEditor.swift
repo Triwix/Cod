@@ -560,7 +560,7 @@ struct FloatingToolSessionView: View {
     .navigationTitle(session.title)
     .navigationBarTitleDisplayMode(.inline)
     .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } } }
-    .background(Color(.systemGroupedBackground))
+    .background(Color.codPage)
     .onChange(of: colorScheme, initial: true) { _, scheme in
       session.updateSystemAppearance(scheme == .dark ? .dark : .light)
     }
@@ -656,7 +656,7 @@ struct ToolCategorySwitcher: View {
             .padding(.horizontal, 4)
             .foregroundStyle(selected ? Color.white : Color.primary)
             .background(
-              selected ? Color.codActionBackground : Color(.secondarySystemGroupedBackground),
+              selected ? Color.codActionBackground : Color.codCard,
               in: RoundedRectangle(cornerRadius: 12, style: .continuous))
           }
           .buttonStyle(.plain)

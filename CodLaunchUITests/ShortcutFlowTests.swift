@@ -64,7 +64,7 @@ final class ShortcutFlowTests: XCTestCase {
     }
 
     private func install(_ button: String, fromHome: Bool = false) {
-        cod.launchArguments = fromHome ? ["--show-float-setup"] : []
+        cod.launchArguments = fromHome ? ["--show-float-setup"] : ["--launch-ui-test"]
         cod.launch()
         if !fromHome {
             cod.tabBars.buttons["Settings"].tap()

@@ -4,6 +4,7 @@ final class ControlLaunchTests: XCTestCase {
     func testControlIsAvailableInSystemGallery() {
         continueAfterFailure = false
         let cod = XCUIApplication(bundleIdentifier: "com.josh.cod.store")
+        cod.launchArguments = ["--launch-ui-test"]
         cod.launch()
         XCUIDevice.shared.press(.home)
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")

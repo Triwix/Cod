@@ -52,7 +52,7 @@ struct SavedReferencesView: View {
   @State private var query = ""
   @State private var error: String?
   var body: some View {
-    List {
+    CodList {
       if let error = error ?? store.loadError { Text(error).foregroundStyle(.red) }
       if store.items.isEmpty {
         ContentUnavailableView(

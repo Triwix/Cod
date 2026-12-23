@@ -10,7 +10,8 @@ Crop for pictures, settings for tools.
 
 These open a screen instead of floating:
 
-- every tool without Pro, so nobody meets a price screen first
+- every Pro tool without Pro, so nobody meets a price screen first (Timer,
+  Stopwatch and Current Time are free, so they float)
 - Text with an empty draft
 - Countdown To until an event has been set and floated once
 - Speedometer without location access
@@ -40,7 +41,8 @@ a colored frame around every tool and mixed icon colors "too fruity"
 - The page is a pale water blue in light mode and the app icon's navy in dark
   mode (`Design.swift`). Icons use the app's one accent blue.
 - Tools show only their window. No colored frames or per-tool colors.
-- Only the Float tab uses the tint so far; other screens keep the system gray.
+- Every screen uses the same page and card colors since the
+  [intro and look update](intro-and-look-39.md).
 
 ## Example pictures
 

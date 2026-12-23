@@ -30,7 +30,7 @@ final class ReleaseUXTests: XCTestCase {
         hide.tap()
         XCTAssertFalse(install.exists)
         cod.terminate()
-        cod.launchArguments = []
+        cod.launchArguments = ["--launch-ui-test"]
         cod.launch()
         XCTAssertFalse(install.exists, "Hiding the tip must persist")
         let guide = cod.buttons["Floating guide & setup"]

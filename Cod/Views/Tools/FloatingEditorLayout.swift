@@ -33,13 +33,13 @@ struct FloatingEditorLayout<Preview: View, Settings: View>: View {
         .padding(.horizontal, 20).padding(.vertical, 12)
         .frame(maxWidth: .infinity)
         Divider()
-        Form(content: settings)
+        CodForm(content: settings)
           .codFormStyle()
           .accessibilityIdentifier("float-settings")
           .scrollDismissesKeyboard(.interactively)
       }
     }
-    .background(Color(.systemGroupedBackground))
+    .background(Color.codPage)
   }
 }
 

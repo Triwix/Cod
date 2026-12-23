@@ -12,13 +12,44 @@ final class Release18Tests: XCTestCase {
     XCTAssertFalse(settings.hasCompletedIntroduction)
     XCTAssertFalse(settings.saveToDedicatedAlbum)
     let notifications = settings.useFloatNotification
+    XCTAssertFalse(settings.hasOfferedIntroduction, "It opens by itself once")
+    settings.hasOfferedIntroduction = true
     settings.hasCompletedIntroduction = true
     let restored = AppSettings(defaults: defaults)
     XCTAssertTrue(restored.hasCompletedIntroduction)
+    XCTAssertTrue(restored.hasOfferedIntroduction)
     XCTAssertEqual(restored.useFloatNotification, notifications)
     XCTAssertFalse(restored.saveToDedicatedAlbum)
     XCTAssertFalse(
       restored.hasDismissedFloatSetupTip, "A tour doesn't claim a Shortcut is installed")
+  }
+
+  func testIntroductionPagesOfferTheirShortcutsAndPicturesAreBundled() {
+    XCTAssertEqual(IntroPage.allCases.map(\.shortcut), [nil, nil, .screenshotCrop, .shareImage])
+    XCTAssertEqual(IntroPage.shortcuts.next, .shortcuts)
+    for word in ["photo", "video", "document"] { XCTAssertTrue(IntroPage.whole.detail.contains(word), word) }
+    for name in ["BackTapPhone", "ExampleScreenshot", "ExampleLake", "ExampleKoi"] { XCTAssertNotNil(UIImage(named: name), name) }
+  }
+
+  @MainActor func testRecentToolsShowTheirWindow() async {
+    for kind in [FloatingToolKind.stopwatch, .countdown, .clock, .pomodoro, .worldClock, .system, .speedometer] {
+      let image = await ToolThumbnail.picture(of: .init(kind: kind), isDark: true)
+      XCTAssertNotNil(image, kind.title)
+      XCTAssertLessThanOrEqual(max(image?.size.width ?? 999, image?.size.height ?? 999), 161, kind.title)
+    }
+    let missing = await ToolThumbnail.picture(of: .init(kind: .document), isDark: false)
+    XCTAssertNil(missing, "Without stored pages the icon stays")
+  }
+
+  func testShortcutIdeasNameEveryAction() {
+    XCTAssertEqual(ShortcutIdeasView.actions.count, 13)
+    let titles: [LocalizedStringResource] = [
+      FloatWithCodIntent.title, CropWithCodIntent.title, FloatLatestScreenshotIntent.title, CropLatestScreenshotIntent.title,
+      FloatTimerWithCodIntent.title, FloatToolWithCodIntent.title, FloatTextWithCodIntent.title, FloatVideoWithCodIntent.title,
+      OpenVideoLinkWithCodIntent.title, FloatPDFPageWithCodIntent.title, OpenDocumentWithCodIntent.title,
+      FloatSavedReferenceIntent.title, StopFloatingIntent.title,
+    ]
+    XCTAssertEqual(titles.map { String(localized: $0) }, ShortcutIdeasView.actions)
   }
 
   func testCancelledImportCannotDeliverOrClearANewerImport() {

@@ -93,7 +93,7 @@ struct BarcodeResultsView: View {
                 }
                 .padding(16)
             }
-            .background(Color(.systemGroupedBackground))
+            .background(Color.codPage)
             .navigationTitle(hits.count == 1 ? "1 Code" : "\(hits.count) Codes")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -150,7 +150,7 @@ struct TranslateResultView: View {
                 }
                 .padding(16)
             }
-            .background(Color(.systemGroupedBackground))
+            .background(Color.codPage)
             .navigationTitle("Translate")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

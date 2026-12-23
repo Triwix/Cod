@@ -105,14 +105,21 @@ final class AppSettings: ObservableObject {
         self.lastSeenScreenshotID = defaults.string(forKey: Keys.lastSeenScreenshotID)
         self.hasDismissedFloatSetupTip = defaults.bool(forKey: Keys.hasDismissedFloatSetupTip)
         self.hasCompletedIntroduction = defaults.bool(forKey: Keys.hasCompletedIntroduction)
+        self.hasOfferedIntroduction = defaults.bool(forKey: Keys.hasOfferedIntroduction)
         #if DEBUG
         // Existing simulator flows can exercise imports without a first-run card.
         if ProcessInfo.processInfo.arguments.contains("--launch-ui-test")
             || ProcessInfo.processInfo.arguments.contains("--show-float-setup") {
             self.hasCompletedIntroduction = true
         }
+        // The card on the Float tab, without the introduction opening itself.
         if ProcessInfo.processInfo.arguments.contains("--show-introduction") {
             self.hasCompletedIntroduction = false
+            self.hasOfferedIntroduction = true
+        }
+        if ProcessInfo.processInfo.arguments.contains("--first-launch") {
+            self.hasCompletedIntroduction = false
+            self.hasOfferedIntroduction = false
         }
         if ProcessInfo.processInfo.arguments.contains("--show-float-setup") {
             self.hasDismissedFloatSetupTip = false
@@ -130,6 +137,11 @@ final class AppSettings: ObservableObject {
     /// stays user-controlled, and the installer remains available in the guide.
     @Published var hasDismissedFloatSetupTip: Bool {
         didSet { defaults.set(hasDismissedFloatSetupTip, forKey: Keys.hasDismissedFloatSetupTip) }
+    }
+    /// The introduction opens by itself once. Closing the app halfway through
+    /// doesn't bring it back; the card on the Float tab stays until it's done.
+    @Published var hasOfferedIntroduction: Bool {
+        didSet { defaults.set(hasOfferedIntroduction, forKey: Keys.hasOfferedIntroduction) }
     }
     @Published var hasCompletedIntroduction: Bool {
         didSet { defaults.set(hasCompletedIntroduction, forKey: Keys.hasCompletedIntroduction) }
@@ -260,6 +272,7 @@ final class AppSettings: ObservableObject {
         static let lastSeenScreenshotID = "lastSeenScreenshotID"
         static let hasDismissedFloatSetupTip = "hasDismissedFloatSetupTip"
         static let hasCompletedIntroduction = "hasCompletedIntroduction"
+        static let hasOfferedIntroduction = "hasOfferedIntroduction"
     }
 }
 

@@ -16,6 +16,7 @@ struct RootView: View {
     @State private var quickLaunchIsNotification = false
     @State private var suppressUnrequestedShare = false
     @State private var documentImportTask: Task<Void, Never>?
+    @State private var showsIntroduction = false
 
     private var overlayContent: some View {
         ZStack {
@@ -31,6 +32,18 @@ struct RootView: View {
                 SettingsView()
                     .tabItem { Label("Settings", systemImage: "gearshape") }
                     .tag(2)
+            }
+
+            // An overlay rather than a sheet, so anything sent to Cod while
+            // it's open can still show its own screen.
+            if showsIntroduction {
+                NavigationStack {
+                    FloatingIntroductionView { withAnimation(.easeOut(duration: 0.25)) { showsIntroduction = false } }
+                }
+                // VoiceOver stays out of the tabs behind it.
+                .accessibilityAddTraits(.isModal)
+                .transition(.opacity)
+                .zIndex(0.5)
             }
 
             // The crop surface sits above the tabs.
@@ -101,6 +114,7 @@ struct RootView: View {
             if !working, quickLaunchRequestID != nil { scheduleQuickShare() }
         }
         .onChange(of: pip.status) { _, status in
+            if status.isBusy || status == .active { showsIntroduction = false }
             if !status.isBusy, quickLaunchRequestID != nil { scheduleQuickShare() }
         }
         .onChange(of: coordinator.pip.restorationImage) { _, image in
@@ -158,8 +172,33 @@ struct RootView: View {
         }
     }
 
+    /// True when Cod was simply opened, with nothing sent to it or waiting.
+    private var isPlainLaunch: Bool {
+        scenePhase == .active && !inbox.hasPendingInput && quickLaunchRequestID == nil && !suppressUnrequestedShare
+            && coordinator.pending == nil && coordinator.route == nil && coordinator.proPrompt == nil
+            && coordinator.sharedImages.isEmpty && coordinator.quickSharePreview == nil && coordinator.waitingLink == nil
+            && !coordinator.floatOnlyLaunch && !coordinator.isWorking && !pip.isActive && !pip.status.isBusy
+    }
+
+    /// Opens the introduction by itself once, on the first plain launch.
+    private func offerIntroduction() async {
+        guard !settings.hasOfferedIntroduction, !settings.hasCompletedIntroduction else { return }
+        let input = coordinator.explicitInputID
+        // A file, share or notification that opened Cod arrives just after
+        // the first screen. It always comes first.
+        guard (try? await Task.sleep(for: .milliseconds(600))) != nil,
+              input == coordinator.explicitInputID, isPlainLaunch, selectedTab == 0 else { return }
+        settings.hasOfferedIntroduction = true
+        withAnimation(.easeOut(duration: 0.25)) { showsIntroduction = true }
+    }
+
     var body: some View {
         inputContent
+        .task(id: scenePhase) { if scenePhase == .active { await offerIntroduction() } }
+        .onChange(of: coordinator.explicitInputID) { _, _ in showsIntroduction = false }
+        .onChange(of: coordinator.floatOnlyLaunch) { _, floating in if floating { showsIntroduction = false } }
+        .onChange(of: coordinator.pending?.id) { _, id in if id != nil { showsIntroduction = false } }
+        .onChange(of: coordinator.route?.id) { _, id in if id != nil { showsIntroduction = false } }
         .task {
             CodDiagnosticLog.record("app: root ready build=\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") ?? "unknown") phase=\(scenePhase)")
             coordinator.refreshSharedImages()
@@ -225,7 +264,7 @@ struct RootView: View {
             guard coordinator.sharedImages.isEmpty, coordinator.quickSharePreview == nil else { return }
             // Don't cover a live tool, document picker or tool draft with an
             // unrelated screenshot offer when returning to Cod.
-            guard coordinator.isFloatListVisible, coordinator.route == nil, !pip.isActive else { return }
+            guard coordinator.isFloatListVisible, !showsIntroduction, coordinator.route == nil, !pip.isActive else { return }
             guard coordinator.pending == nil, PhotoLibraryService.isAuthorized() else { return }
             Task { await coordinator.captureLatestScreenshot(force: false) }
         }
