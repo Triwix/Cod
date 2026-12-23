@@ -20,7 +20,7 @@ struct RootView: View {
     private var overlayContent: some View {
         ZStack {
             TabView(selection: $selectedTab) {
-                HomeView()
+                HomeView(showRecents: { selectedTab = 1 })
                     .tabItem { Label("Float", systemImage: "pip.enter") }
                     .tag(0)
 

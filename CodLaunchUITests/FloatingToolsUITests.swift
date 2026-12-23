@@ -180,6 +180,13 @@ final class FloatingToolsUITests: XCTestCase {
         return !unavailable.exists
     }
 
+    /// Everything that's running opens from the bar above the tabs.
+    private func openNowFloating() {
+        let bar = cod.buttons["now-floating"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 12), cod.debugDescription)
+        bar.tap()
+    }
+
     private func requireNativePiP() throws {
         guard nativePiPStarted() else {
             throw XCTSkip("This simulator reports Picture in Picture unsupported; run the native PiP checks on an iPhone.")
@@ -211,6 +218,7 @@ final class FloatingToolsUITests: XCTestCase {
         float.tap()
         try requireNativePiP()
         cod.navigationBars.buttons.element(boundBy: 0).tap()
+        openNowFloating()
         let controls = cod.buttons["Playback controls"]
         XCTAssertTrue(controls.waitForExistence(timeout: 12))
         reveal(controls)
@@ -378,15 +386,22 @@ final class FloatingToolsUITests: XCTestCase {
         XCTAssertTrue(back.waitForExistence(timeout: 5), cod.debugDescription)
         back.tap()
         XCTAssertTrue(cod.navigationBars["Cod"].waitForExistence(timeout: 8), cod.debugDescription)
+        // A running alarm stays within reach on every tab, not only Float.
+        for tab in ["Recents", "Settings", "Float"] {
+            tapMainTab(tab)
+            XCTAssertTrue(cod.buttons["now-floating"].waitForExistence(timeout: 5), "No timer bar on \(tab)")
+        }
+        capture("Timer alarm - bar above the tabs")
+        openNowFloating()
         let cancel = cod.buttons["cancel-timer-alarm"]
-        // Navigation restores the Float list near the selected Timer row.
-        // Alarm rows are ABOVE that position, not farther down the list.
-        for _ in 0..<10 where !cancel.isHittable { cod.swipeDown() }
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), cod.debugDescription)
         XCTAssertTrue(cancel.isHittable, cod.debugDescription)
         cancel.tap()
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: cancel)
         waitForExpectations(timeout: 8)
-        capture("Timer alarm - cancelled from unified Float list")
+        XCTAssertTrue(cod.navigationBars["Cod"].waitForExistence(timeout: 5), "The sheet closes once nothing is left in it")
+        XCTAssertFalse(cod.buttons["now-floating"].exists)
+        capture("Timer alarm - cancelled from the bar")
     }
 
     private func dragListEdgeUp() {
@@ -426,7 +441,8 @@ final class FloatingToolsUITests: XCTestCase {
         XCTAssertTrue(stop.waitForExistence(timeout: 5), system.debugDescription)
         stop.tap()
         cod.launch()
-        XCTAssertFalse(cod.buttons["cancel-timer-alarm"].exists, "A system-dismissed alarm must not remain in Cod's alarm list")
+        XCTAssertTrue(cod.navigationBars["Cod"].waitForExistence(timeout: 8))
+        XCTAssertFalse(cod.buttons["now-floating"].waitForExistence(timeout: 2), "A system-dismissed alarm must not remain in Cod's timer bar")
     }
     private func reveal(_ element: XCUIElement, towardTop: Bool = false) {
         // In landscape, iOS can report a clipped lazy-list row as hittable
@@ -496,20 +512,21 @@ final class FloatingToolsUITests: XCTestCase {
         XCTAssertEqual(cod.pickers["timer-seconds"].pickerWheels.firstMatch.value as? String, "3")
     }
 
-    func testPhotoAndScreenshotActionsAreCompactHorizontalPairs() {
+    func testPictureCardsSitSideBySideWithASmallerCropButtonInside() {
         openTools()
         let photo = cod.buttons["choose-photo"]
-        let cropPhoto = cod.buttons["crop-photo"]
         reveal(photo)
-        XCTAssertTrue(cropPhoto.isHittable)
-        XCTAssertEqual(photo.frame.midY, cropPhoto.frame.midY, accuracy: 2)
+        let cropPhoto = cod.buttons["crop-photo"]
         let float = cod.buttons["float-latest-screenshot"]
         let crop = cod.buttons["crop-latest-screenshot"]
-        reveal(float)
-        XCTAssertTrue(crop.isHittable)
-        XCTAssertEqual(float.frame.midY, crop.frame.midY, accuracy: 2)
-        XCTAssertLessThan(abs(photo.frame.midY - float.frame.midY), 120)
-        capture("Images - compact explicit Float and Crop pairs")
+        XCTAssertTrue(float.isHittable); XCTAssertTrue(crop.isHittable); XCTAssertTrue(cropPhoto.isHittable)
+        // The picture is the Float button; Crop is a small part of its corner.
+        XCTAssertTrue(float.frame.insetBy(dx: -2, dy: -2).contains(crop.frame))
+        XCTAssertLessThan(crop.frame.width * crop.frame.height, float.frame.width * float.frame.height / 3)
+        XCTAssertEqual(crop.frame.midY, cropPhoto.frame.midY, accuracy: 2)
+        XCTAssertGreaterThan(photo.frame.minX, float.frame.maxX)
+        XCTAssertGreaterThanOrEqual(photo.frame.height, 44)
+        capture("Pictures - tap to float, Crop inside")
     }
 
     func testUnifiedMediaAndFileChoicesReplaceSeparateVideoAndPDFRows() {
@@ -588,7 +605,7 @@ final class FloatingToolsUITests: XCTestCase {
             let permission = system.alerts.firstMatch
             if permission.waitForExistence(timeout: 2), permission.buttons["Allow"].exists { permission.buttons["Allow"].tap() }
             try requireNativePiP()
-            let controls = cod.buttons["Playback controls"]
+            let controls = cod.buttons["Playback controls"].firstMatch
             reveal(controls); controls.tap()
             let stop = cod.buttons["Stop Floating"]
             XCTAssertTrue(stop.waitForExistence(timeout: 25), cod.debugDescription)
@@ -820,11 +837,15 @@ final class FloatingToolsUITests: XCTestCase {
     private func clearPreviousSimulatorAlarms() {
         // Only disposable simulator alarms created by this test suite. A
         // failed assertion mustn't leave a ringing alarm in later UI tests.
+        let bar = cod.buttons["now-floating"]
+        guard bar.waitForExistence(timeout: 2) else { return }
+        bar.tap()
         let matches = cod.buttons.matching(identifier: "cancel-timer-alarm")
+        guard matches.firstMatch.waitForExistence(timeout: 5) else { return }
         for _ in 0..<8 {
             let cancel = matches.firstMatch
             guard cancel.exists else { return }
-            if !cancel.isHittable { cod.swipeDown() }
+            if !cancel.isHittable { cod.swipeUp() }
             guard cancel.isHittable else { return }
             let count = matches.count
             cancel.tap()
@@ -1192,6 +1213,11 @@ final class FloatingToolsUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 25), .completed, cod.debugDescription + chooser.debugDescription)
         let asset = candidates.first(where: { $0.images.matching(predicate).firstMatch.exists })?.images.matching(predicate).firstMatch
         XCTAssertNotNil(asset); asset?.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)).tap()
+        // Several items can be chosen, so the choice is confirmed.
+        let add = candidates.map { $0.buttons["Add"].firstMatch }
+        let canAdd = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in add.contains { $0.exists && $0.isEnabled } }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [canAdd], timeout: 8), .completed, chooser.debugDescription)
+        add.first { $0.exists }?.tap()
         let float = cod.buttons["float-video"]
         XCTAssertTrue(float.waitForExistence(timeout: 15), cod.debugDescription)
         XCTAssertTrue(cod.switches["video-repeat"].exists)

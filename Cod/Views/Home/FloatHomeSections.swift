@@ -102,7 +102,7 @@ struct RecentFloatsStrip: View {
           } label: {
             HStack(spacing: 10) {
               Image(systemName: item.configuration.kind.icon)
-                .font(.body.weight(.medium)).foregroundStyle(Color.codActionBackground)
+                .font(.body.weight(.medium)).foregroundStyle(Color.accentColor)
               VStack(alignment: .leading, spacing: 1) {
                 Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                 if !item.detail.isEmpty {
@@ -113,7 +113,7 @@ struct RecentFloatsStrip: View {
                 .foregroundStyle(item.isStarred ? Color.yellow : Color.secondary)
             }
             .padding(.horizontal, 12).frame(minHeight: 52)
-            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Color.codCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
           }
           .buttonStyle(.plain)
           .disabled(coordinator.isWorking)
@@ -136,76 +136,6 @@ struct RecentFloatsStrip: View {
       }
       .padding(.vertical, 2)
     }
-  }
-}
-
-/// A category card: header plus a grid of tool tiles. Tiles keep the
-/// `tool-<kind>` identifiers the rest of the app and tests rely on.
-struct ToolCategoryCard<Tiles: View>: View {
-  let title: String
-  let icon: String
-  let tint: Color
-  var columns = 3
-  @ViewBuilder var tiles: () -> Tiles
-  @Environment(\.dynamicTypeSize) private var textSize
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Label {
-        Text(title).font(.headline)
-      } icon: {
-        Image(systemName: icon).foregroundStyle(tint)
-      }
-      .accessibilityAddTraits(.isHeader)
-      LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: textSize.isAccessibilitySize ? 1 : columns), spacing: 10) {
-        tiles()
-      }
-    }
-    .padding(.vertical, 6)
-  }
-}
-
-struct ToolTile: View {
-  let title: String
-  let icon: String
-  let tint: Color
-  let identifier: String
-  /// Shows a Pro badge until Pro is unlocked. Opening the tool stays free.
-  var isPro = false
-  let action: () -> Void
-  @EnvironmentObject private var pro: ProStore
-
-  private var showsBadge: Bool { isPro && !pro.isPro }
-
-  var body: some View {
-    Button(action: action) {
-      VStack(spacing: 8) {
-        Image(systemName: icon)
-          .font(.title3.weight(.medium)).foregroundStyle(tint)
-          .frame(width: 44, height: 44)
-          .background(tint.opacity(0.14), in: Circle())
-        Text(title)
-          .font(.caption.weight(.semibold)).foregroundStyle(.primary)
-          .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
-      }
-      .frame(maxWidth: .infinity, minHeight: 96)
-      .background(Color(.tertiarySystemFill).opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-      .overlay(alignment: .topTrailing) {
-        if showsBadge {
-          Text("Pro")
-            .font(.caption2.weight(.bold))
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .foregroundStyle(Color.codActionBackground)
-            .background(Color.codActionBackground.opacity(0.14), in: Capsule())
-            .padding(6)
-            .accessibilityHidden(true)
-        }
-      }
-    }
-    .buttonStyle(.plain)
-    .accessibilityLabel(title)
-    .accessibilityValue(showsBadge ? "Pro" : "")
-    .accessibilityIdentifier(identifier)
   }
 }
 

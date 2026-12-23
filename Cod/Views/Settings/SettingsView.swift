@@ -13,6 +13,8 @@ struct SettingsView: View {
     @State private var pendingHistoryLimit: HistoryLimit?
     @State private var historyDiskUsage: Int64?
     @ObservedObject private var pro = ProStore.shared
+    @ObservedObject private var homePhotos = HomePhotos.shared
+    @Environment(\.openURL) private var openURL
     @State private var managingSubscription = false
     @State private var isRestoring = false
 
@@ -21,6 +23,7 @@ struct SettingsView: View {
             Form {
                 proSection
                 shareSheetSection
+                floatTabSection
                 playbackSection
                 activationSection
                 actionsSection
@@ -31,6 +34,7 @@ struct SettingsView: View {
                 aboutSection
             }
             .codFormStyle()
+            .floatingBar()
             .navigationTitle("Settings")
             .confirmationDialog(
                 "Clear Recents?", isPresented: $confirmClearHistory, titleVisibility: .visible
@@ -184,6 +188,28 @@ struct SettingsView: View {
                 )
             }
         }
+    }
+
+    private var floatTabSection: some View {
+        Section {
+            Toggle("Show my photos", isOn: $settings.showsOwnPhotos)
+                .accessibilityIdentifier("show-own-photos")
+            if settings.showsOwnPhotos, !homePhotos.hasFullAccess {
+                Button(homePhotos.status == .notDetermined ? "Allow Photos" : "Allow Full Access in iPhone Settings") {
+                    if homePhotos.status == .notDetermined {
+                        Task { await homePhotos.requestAccess(enabled: settings.showsOwnPhotos) }
+                    } else if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+                .accessibilityIdentifier("settings-allow-photos")
+            }
+        } header: {
+            Text("Float tab")
+        } footer: {
+            Text(
+                "Shows your latest screenshot and your newest photos and videos on the Float tab, ready to float. This needs Full Photos Access, and they stay on this iPhone. When it's off, the Float tab shows Cod's example pictures; every button works the same."
+            )
+        }
+        .onChange(of: settings.showsOwnPhotos) { _, shows in homePhotos.refresh(enabled: shows) }
     }
 
     private var playbackSection: some View {

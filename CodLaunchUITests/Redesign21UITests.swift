@@ -112,7 +112,8 @@ final class Redesign21UITests: XCTestCase {
 
     private func reveal(_ element: XCUIElement, towardTop: Bool = false) {
         for _ in 0..<18 where !element.isHittable {
-            if towardTop { cod.swipeDown() } else { cod.swipeUp() }
+            // A fast swipe can jump past a row on a small screen.
+            if towardTop { cod.swipeDown(velocity: .slow) } else { cod.swipeUp(velocity: .slow) }
         }
         XCTAssertTrue(element.isHittable, cod.debugDescription)
     }

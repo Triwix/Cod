@@ -87,6 +87,7 @@ struct RecentsView: View {
                     }
                 }
             }
+            .floatingBar()
             .navigationTitle("Recents")
             .searchable(text: $query, prompt: "Search recents and recognized text")
             .toolbar {

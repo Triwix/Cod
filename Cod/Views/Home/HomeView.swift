@@ -1,3 +1,4 @@
+import CoreLocation
 import PhotosUI
 import SwiftUI
 
@@ -10,9 +11,19 @@ struct HomeView: View {
     @EnvironmentObject private var pip: PiPPinController
     @EnvironmentObject private var settings: AppSettings
 
-    @State private var pickerItem: PhotosPickerItem?
+    @EnvironmentObject private var pro: ProStore
+    let showRecents: () -> Void
+
+    /// One item floats or opens by itself; several photos become an image set.
+    @State private var pickerItems: [PhotosPickerItem] = []
+    @State private var choosingMedia = false
     @State private var cropPickerItem: PhotosPickerItem?
-    @State private var setItems: [PhotosPickerItem] = []
+    @State private var choosingCrop = false
+    @State private var mixedSelection: MixedSelection?
+    @State private var assetTask: Task<Void, Never>?
+    /// Quick loads finish before a progress card would be worth showing.
+    @State private var showsProgress = false
+    @ObservedObject private var photos = HomePhotos.shared
     @State private var destination: HomeDestination?
     @StateObject private var recents = RecentFloats.shared
     @Environment(\.dynamicTypeSize) private var textSize
@@ -21,106 +32,59 @@ struct HomeView: View {
     private var isLoadingPhoto: Bool { imports.isLoading }
     @State private var installingShortcut: FloatShortcut?
     @State private var importingFile = false
-    @StateObject private var timerAlarms = FloatingTimerAlarms.shared
-    @StateObject private var visualTimers = FloatingVisualTimers.shared
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    @State private var isOnScreen = false
+    @State private var textDraft = ToolSetup.textDraft()
+    @ScaledMetric(relativeTo: .subheadline) private var pictureHeight = 190.0
+
+    private struct MixedSelection {
+        var photos: [PhotosPickerItem]
+        var first: PhotosPickerItem
+        var videoCount: Int
+    }
+
+    /// Previews move only while the Float tab itself is what's being looked at.
+    private var isLive: Bool {
+        isOnScreen && scenePhase == .active && coordinator.route == nil && coordinator.pending == nil
+    }
+    private var playsClips: Bool {
+        isLive && !reduceMotion && !isLowPower && !pip.isActive && !pip.status.isBusy
+    }
 
     var body: some View {
         NavigationStack {
             List {
-                if isLoadingPhoto || imports.failure != nil { Section { importFeedback } }
-                if !settings.hasCompletedIntroduction { Section { introductionCard } }
-                #if DEBUG
-                    if let size = coordinator.lastExternalImageSize {
-                        Text("Received image \(Int(size.width))x\(Int(size.height))")
-                            .font(.caption).foregroundStyle(.secondary)
-                            .accessibilityIdentifier("received-image-size")
-                    }
-                #endif
-                if coordinator.quickSharePreview != nil { Section { quickShare } }
-                if let link = coordinator.waitingLink { Section { waitingLink(link) } }
-                if pip.isActive || pip.status.isBusy {
-                    Section("Now floating") {
-                        ActiveSessionCard()
-                        if let session = pip.toolSession {
-                            NavigationLink("Playback controls") { FloatingToolSessionView(session: session) }
-                        }
-                    }
-                }
-                if !timerAlarms.records.isEmpty {
-                    Section("Timer alarms") {
-                        ForEach(timerAlarms.records) { record in
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("Timer alarm · \(record.date.formatted(date: .omitted, time: .standard))")
-                                Button("Cancel alarm", role: .destructive) {
-                                    Task {
-                                        do { try await timerAlarms.cancelTimer(id: record.id) } catch {
-                                            coordinator.toast = .failure(
-                                                "Couldn't cancel alarm", error.localizedDescription)
-                                        }
-                                    }
-                                }
-                                .accessibilityIdentifier("cancel-timer-alarm")
-                            }
-                        }
-                    }
-                }
-                if !visualTimers.sessions.isEmpty {
-                    Section("Visual timers") {
-                        TimelineView(.periodic(from: .now, by: 1)) { _ in
-                            ForEach(visualTimers.sessions) { session in
-                                VStack(alignment: .leading, spacing: 8) {
-                                    NavigationLink(session.snapshot.isFinished ? "Timer finished" : "Timer · \(session.snapshot.value)") {
-                                        FloatingToolSessionView(session: session)
-                                    }
-                                    Button(session.snapshot.isFinished ? "Remove timer" : "Cancel timer", role: .destructive) { visualTimers.cancel(session) }
-                                }
-                            }
-                        }
-                    }
-                }
-                Section {
-                    choosePhoto
-                    screenshotActions
-                    PhotosPicker(selection: $setItems, maxSelectionCount: Slideshow.maximumImages, matching: .images, photoLibrary: .shared()) {
-                        CodRowLabel("Image Set", systemImage: "photo.stack", detail: "Float several photos and step through them")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }.buttonStyle(.plain)
-                        .accessibilityIdentifier("choose-image-set")
-                    Button { importingFile = true } label: {
-                        CodRowLabel("Choose File", systemImage: "folder")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }.buttonStyle(.plain)
-                        .accessibilityIdentifier("choose-file")
-                    Button { coordinator.openWebVideo() } label: {
-                        CodRowLabel("Video from a Link", systemImage: "link", detail: "Open a YouTube or web video page, then float its video")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }.buttonStyle(.plain)
-                        .accessibilityIdentifier("open-web-video")
-                } header: {
-                    Text("Crop & float")
-                } footer: {
-                    Text("Files can be images, videos, animated GIFs, PDFs, Word, PowerPoint, Excel, Pages and Keynote documents, or text, Markdown and RTF")
-                }
-                .disabled(coordinator.isWorking || isLoadingPhoto)
+                Group { waitingCards }.listRowBackground(Color.codCard)
+                pictureSection
                 if !recents.items.isEmpty {
-                    Section("Recents") { RecentFloatsStrip(recents: recents) }
+                    Section {
+                        RecentFloatsStrip(recents: recents).modifier(OpenRow())
+                    } header: {
+                        HStack {
+                            Text("Recents").modifier(SectionTitle())
+                            Spacer()
+                            Button("See all", action: showRecents)
+                                .font(.subheadline).accessibilityLabel("See all recents")
+                                .accessibilityIdentifier("see-all-recents")
+                        }
+                        .textCase(nil)
+                        .listRowInsets(OpenRow.captionInsets)
+                    }
                 }
-                toolCards
+                toolSections
                 if settings.hasCompletedIntroduction, !settings.hasDismissedFloatSetupTip {
-                    Section("Quick setup") { setupCard }
-                }
-                if !coordinator.sharedImages.isEmpty || coordinator.sharedInboxError != nil { Section { sharedImages } }
-                Section {
-                    NavigationLink {
-                        OneTapFloatGuide()
-                    } label: {
-                        CodRowLabel("Floating guide & setup", systemImage: "questionmark.circle")
+                    Section { setupCard.listRowBackground(Color.codCard) } header: {
+                        Text("Quick setup").modifier(SectionTitle())
                     }
                 }
             }
-            .codFormStyle()
-            .onAppear { coordinator.isFloatListVisible = true }
-            .onDisappear { coordinator.isFloatListVisible = false }
+            .codFormStyle(page: .codPage)
+            .floatingBar()
+            .onAppear { coordinator.isFloatListVisible = true; isOnScreen = true; textDraft = ToolSetup.textDraft() }
+            .onDisappear { coordinator.isFloatListVisible = false; isOnScreen = false }
             .navigationDestination(item: $destination) { destination in
                 switch destination {
                 case .text: FloatingTextView()
@@ -129,8 +93,20 @@ struct HomeView: View {
                 }
             }
             .navigationTitle("Cod")
-            .background(Color(.systemGroupedBackground))
-            .task { timerAlarms.monitor() }
+            .toolbar {
+                if !pro.isPro {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Pro") { coordinator.proPrompt = .init(feature: nil) }
+                            .accessibilityLabel("Cod Pro").accessibilityIdentifier("home-pro")
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink("Guide & setup") { OneTapFloatGuide() }
+                        .accessibilityLabel("Floating guide & setup")
+                }
+            }
+            .background(Color.codPage)
+            .task { FloatingTimerAlarms.shared.monitor() }
             .fileImporter(isPresented: $importingFile, allowedContentTypes: VisualFileImport.contentTypes) { result in
                 do {
                     selectedFile = try result.get()
@@ -140,10 +116,181 @@ struct HomeView: View {
         .sheet(item: $installingShortcut) { shortcut in
             if let url = shortcut.fileURL { ShortcutInstaller(url: url) }
         }
-        .task(id: pickerItem) { await loadPhoto(pickerItem, crop: false) }
+        .task(id: pickerItems) { await loadSelection(pickerItems) }
         .task(id: cropPickerItem) { await loadPhoto(cropPickerItem, crop: true) }
-        .task(id: setItems) { await loadImageSet(setItems) }
         .task(id: selectedFile) { if let selectedFile { await openFile(selectedFile) } }
+        .task(id: imports.requestID) {
+            showsProgress = false
+            guard imports.isLoading, (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
+            showsProgress = imports.isLoading
+        }
+        .task(id: scenePhase) {
+            // Also notices access changed in iPhone Settings.
+            if scenePhase == .active { photos.refresh(enabled: settings.showsOwnPhotos) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange).receive(on: RunLoop.main)) { _ in
+            isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        }
+    }
+
+    @ViewBuilder private var waitingCards: some View {
+        if showsProgress || imports.failure != nil { Section { importFeedback } }
+        if !settings.hasCompletedIntroduction { Section { introductionCard } }
+        #if DEBUG
+            if let size = coordinator.lastExternalImageSize {
+                Text("Received image \(Int(size.width))x\(Int(size.height))")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("received-image-size")
+            }
+        #endif
+        if coordinator.quickSharePreview != nil { Section { quickShare } }
+        if let link = coordinator.waitingLink { Section { waitingLink(link) } }
+        if !coordinator.sharedImages.isEmpty || coordinator.sharedInboxError != nil { Section { sharedImages } }
+    }
+
+    // MARK: - Pictures
+
+    private var pictureSection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 8) {
+                let cards = textSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+                cards {
+                    ScreenshotCard(
+                        photos: photos, height: pictureHeight,
+                        onFloat: { Task { await coordinator.floatLatestScreenshot(minimalUI: true) } },
+                        onCrop: { Task { await coordinator.captureLatestScreenshot() } })
+                    LibraryCard(
+                        photos: photos, height: pictureHeight, playsClips: playsClips,
+                        onFloat: { openAsset($0) }, onCropItem: { openAsset($0, crop: true) },
+                        onChoose: { choosingMedia = true }, onCrop: { choosingCrop = true })
+                        .photosPicker(
+                            isPresented: $choosingMedia, selection: $pickerItems,
+                            maxSelectionCount: Slideshow.maximumImages, selectionBehavior: .ordered,
+                            matching: .any(of: [.images, .videos]), preferredItemEncoding: .current, photoLibrary: .shared())
+                }
+                .disabled(coordinator.isWorking || isLoadingPhoto)
+                .photosPicker(isPresented: $choosingCrop, selection: $cropPickerItem, matching: .images, photoLibrary: .shared())
+                .confirmationDialog(
+                    "Videos float one at a time",
+                    isPresented: Binding(get: { mixedSelection != nil }, set: { if !$0 { mixedSelection = nil } }),
+                    titleVisibility: .visible, presenting: mixedSelection
+                ) { choice in
+                    if choice.photos.count > 1 {
+                        Button("Make a Set of \(choice.photos.count) Photos") { pickerItems = choice.photos }
+                    }
+                    Button("Open the First Item") { pickerItems = [choice.first] }
+                    Button("Cancel", role: .cancel) {}
+                } message: { choice in
+                    Text(choice.photos.count > 1
+                        ? "An image set can hold only photos, so the \(choice.videoCount == 1 ? "video" : "videos") you chose can't join it."
+                        : "You can open the first item you chose, then come back for the next.")
+                }
+                if settings.showsOwnPhotos, !photos.hasFullAccess {
+                    OwnPhotosRow(
+                        canAsk: photos.status == .notDetermined,
+                        onAllow: {
+                            if photos.status == .notDetermined {
+                                Task { await photos.requestAccess(enabled: settings.showsOwnPhotos) }
+                            } else if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                        },
+                        onDismiss: { settings.showsOwnPhotos = false })
+                }
+                sourceButtons
+            }
+            .modifier(OpenRow())
+        } header: {
+            Text(pro.isPro ? "Tap a picture or tool to float it." : "Tap a picture to float it.")
+                .font(.subheadline).fontWeight(.regular).foregroundStyle(Color(.secondaryLabel)).textCase(nil)
+                .listRowInsets(OpenRow.captionInsets)
+        } footer: {
+            Text("Choose several photos to float them as a set. Files can be images, videos, animated GIFs, PDFs, Word, PowerPoint, Excel, Pages and Keynote documents, or text, Markdown and RTF.")
+                .listRowInsets(OpenRow.captionInsets)
+        }
+    }
+
+    private var sourceButtons: some View {
+        let layout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+        return layout {
+            sourceButton("Paste Image", icon: "doc.on.clipboard") { coordinator.pasteFromClipboard() }
+                .accessibilityLabel("Paste Image from Clipboard")
+            sourceButton("Choose File", icon: "folder") { importingFile = true }
+                .accessibilityIdentifier("choose-file")
+            sourceButton("Video from a Link", icon: "link") { coordinator.openWebVideo() }
+                .accessibilityHint("Opens a YouTube or web video page in Cod, then floats its video")
+                .accessibilityIdentifier("open-web-video")
+        }
+        // Equal heights when one title needs two lines.
+        .fixedSize(horizontal: false, vertical: true)
+        .disabled(coordinator.isWorking || isLoadingPhoto)
+    }
+
+    private func sourceButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: icon).font(.body.weight(.medium)).foregroundStyle(Color.accentColor).frame(height: 22)
+                Text(title).font(.footnote.weight(.medium)).foregroundStyle(.primary)
+                    .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
+            }
+            .padding(.horizontal, 6).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 72, maxHeight: .infinity)
+            .background(Color.codCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PicturePressStyle())
+    }
+
+    /// Floats one of the pictures shown on this screen, or opens it to crop.
+    private func openAsset(_ photo: HomePhoto, crop: Bool = false) {
+        assetTask?.cancel()
+        let request = imports.begin()
+        coordinator.prioritizeExplicitInput()
+        let input = coordinator.explicitInputID
+        if !crop, !photo.isVideo { pip.prewarm() }
+        let asset = photo.asset
+        assetTask = Task {
+            defer { imports.finish(request) }
+            do {
+                if photo.isVideo || (photo.isAnimated && !crop) {
+                    let video: VideoReference
+                    if photo.isVideo {
+                        let file = try await PhotoLibraryService.videoFile(for: asset)
+                        do { video = try await VideoReference.openOwned(file) }
+                        catch { try? FileManager.default.removeItem(at: file); throw error }
+                    } else {
+                        video = try await AnimatedImageImport.video(try await PhotoLibraryService.imageData(for: asset))
+                    }
+                    try Task.checkCancellation()
+                    guard imports.accepts(request), input == coordinator.explicitInputID else { return }
+                    // Without Pro the video screen still opens, to look and set up.
+                    coordinator.route = .init(kind: .video(video, autoFloat: pro.isPro))
+                    return
+                }
+                let image = try await PhotoLibraryService.requestImage(for: asset)
+                try Task.checkCancellation()
+                guard imports.accepts(request), input == coordinator.explicitInputID else { return }
+                if crop { coordinator.restoreFloatingSelection(image, origin: .imported) }
+                else { coordinator.floatImmediately(image: image, origin: .imported) }
+            } catch { if !Task.isCancelled { imports.fail(error, for: request) } }
+        }
+    }
+
+    /// One item behaves as it always has. Photos chosen together become an
+    /// image set; a choice with videos in it asks, since those float alone.
+    private func loadSelection(_ items: [PhotosPickerItem]) async {
+        guard let first = items.first else { return }
+        guard items.count > 1 else { await loadPhoto(first, crop: false); return }
+        let stills = items.filter { !Self.isMovie($0) }
+        guard stills.count < items.count else { await loadImageSet(items); return }
+        // The library sheet has to finish closing before a question can open.
+        guard (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
+        mixedSelection = MixedSelection(photos: stills, first: first, videoCount: items.count - stills.count)
+        pickerItems = []
+    }
+
+    private static func isMovie(_ item: PhotosPickerItem) -> Bool {
+        item.supportedContentTypes.contains { $0.conforms(to: .movie) }
     }
 
     private func loadPhoto(_ item: PhotosPickerItem?, crop: Bool) async {
@@ -154,11 +301,11 @@ struct HomeView: View {
         defer {
             if imports.accepts(request) {
                 imports.finish(request)
-                if crop { cropPickerItem = nil } else { pickerItem = nil }
+                if crop { cropPickerItem = nil } else { pickerItems = [] }
             }
         }
         do {
-            if !crop, item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+            if !crop, Self.isMovie(item) {
                 guard let video = try await item.loadTransferable(type: PickedVideo.self) else {
                     throw VisualFileImport.ImportError.unavailable
                 }
@@ -195,7 +342,7 @@ struct HomeView: View {
         coordinator.prioritizeExplicitInput()
         let input = coordinator.explicitInputID
         defer {
-            if imports.accepts(request) { imports.finish(request); setItems = [] }
+            if imports.accepts(request) { imports.finish(request); pickerItems = [] }
         }
         do {
             // One picture floats at full size. Several are resized and written
@@ -220,33 +367,77 @@ struct HomeView: View {
         } catch { if !Task.isCancelled { imports.fail(error, for: request) } }
     }
 
-    @ViewBuilder private var toolCards: some View {
+    // MARK: - Tools
+
+    @ViewBuilder private var toolSections: some View {
         Section {
-            ToolCategoryCard(title: FloatCategory.time.title, icon: FloatCategory.time.icon, tint: FloatCategory.time.tint) {
-                ForEach(FloatCategory.time.kinds) { kind in
-                    ToolTile(title: kind.title, icon: kind.icon, tint: FloatCategory.time.tint, identifier: "tool-\(kind.rawValue)", isPro: true) {
-                        destination = .tool(kind)
-                    }
-                }
+            ToolGrid(columns: 3) {
+                ForEach(FloatCategory.time.kinds) { kind in toolTile(kind) }
             }
+            .modifier(OpenRow())
+        } header: {
+            Text(FloatCategory.time.title).modifier(SectionTitle()).listRowInsets(OpenRow.captionInsets)
         }
         Section {
-            ToolCategoryCard(title: "Text, device & web", icon: "square.grid.2x2", tint: .orange, columns: 2) {
-                ToolTile(title: "Text & Teleprompter", icon: "text.alignleft", tint: .orange, identifier: "tool-text", isPro: true) {
-                    destination = .text
-                }
-                ToolTile(title: FloatingToolKind.system.title, icon: FloatingToolKind.system.icon, tint: .green, identifier: "tool-system", isPro: true) {
-                    destination = .tool(.system)
-                }
-                ToolTile(title: FloatingToolKind.speedometer.title, icon: FloatingToolKind.speedometer.icon, tint: .green, identifier: "tool-speedometer", isPro: true) {
-                    destination = .tool(.speedometer)
-                }
-                ToolTile(title: "Safari Video", icon: "play.rectangle.on.rectangle", tint: .purple, identifier: "tool-safari-video") {
-                    destination = .safari
+            ToolGrid(columns: 2) {
+                ToolTile(
+                    title: "Text & Teleprompter", name: "text", isPro: true,
+                    isFloating: isFloating(.teleprompter), isEnabled: !coordinator.isWorking,
+                    onTap: floatText, onSettings: { destination = .text }
+                ) { TextToolPreview(draft: textDraft).equatable() }
+                toolTile(.system)
+                toolTile(.speedometer)
+                ToolTile(title: "Safari Video", name: "safari-video", floats: false, onTap: { destination = .safari }) {
+                    PreviewPicture(image: UIImage(named: "ExampleKoi"), clip: .example, plays: playsClips)
                 }
             }
+            .modifier(OpenRow())
+        } header: {
+            Text("Text, device & web").modifier(SectionTitle()).listRowInsets(OpenRow.captionInsets)
         } footer: {
-            Text("Text holds notes, scripts and text read from a photo, with an optional teleprompter. System Monitor shows the readings you pick, like battery, network, storage and CPU. Speedometer shows how fast you're moving. Safari Video floats videos from web pages.")
+            Text("Safari Video adds a Float button to videos while you browse in Safari. Video from a Link, above, opens a page here in Cod instead.")
+                .listRowInsets(OpenRow.captionInsets)
+        }
+    }
+
+    private func toolTile(_ kind: FloatingToolKind) -> some View {
+        let setup = ToolSetup.current(kind)
+        return ToolTile(
+            title: kind.title, name: kind.rawValue, isPro: true, isFloating: isFloating(kind),
+            isEnabled: !coordinator.isWorking,
+            onTap: { float(setup) }, onSettings: { destination = .tool(kind) }
+        ) { ToolPreview(setup: setup, isLive: isLive).equatable() }
+    }
+
+    private func isFloating(_ kind: FloatingToolKind) -> Bool {
+        (pip.isActive || pip.status.isBusy) && pip.toolSession?.configuration.kind == kind
+    }
+
+    /// Floats what the tile shows. A tool that needs an answer first opens its
+    /// editor, and so does every tool without Pro: setting up stays free.
+    private func float(_ setup: FloatingToolConfiguration) {
+        if isFloating(setup.kind) { coordinator.route = .init(kind: .nowFloating); return }
+        let location = CLLocationManager().authorizationStatus
+        let canReadSpeed = location == .authorizedWhenInUse || location == .authorizedAlways
+        guard pro.isPro, ToolSetup.isReadyToFloat(setup, canReadSpeed: canReadSpeed) else {
+            destination = .tool(setup.kind)
+            return
+        }
+        coordinator.floatRecent(setup)
+    }
+
+    private func floatText() {
+        if isFloating(.teleprompter) { coordinator.route = .init(kind: .nowFloating); return }
+        let draft = ToolSetup.textDraft()
+        let isBlank = draft.configuration.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard pro.isPro, !isBlank else { destination = .text; return }
+        if draft.teleprompterEnabled {
+            coordinator.floatRecent(draft.configuration)
+        } else {
+            do {
+                let card = try draft.stillImage(for: coordinator.currentInterfaceStyle)
+                coordinator.floatImmediately(image: card, origin: .imported)
+            } catch { coordinator.toast = .failure("Couldn't float this text", error.localizedDescription) }
         }
     }
 
@@ -272,13 +463,14 @@ struct HomeView: View {
 
     private var importFeedback: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if isLoadingPhoto {
+            if showsProgress {
                 ProgressView("Loading media…")
                 Text("Cloud items may need time to download. You can cancel without changing your original.")
                     .font(.footnote).foregroundStyle(.secondary)
                 Button("Cancel Import", role: .cancel) {
                     imports.cancel()
-                    pickerItem = nil; cropPickerItem = nil; selectedFile = nil; setItems = []
+                    assetTask?.cancel()
+                    pickerItems = []; cropPickerItem = nil; selectedFile = nil
                 }.frame(minHeight: 44).accessibilityIdentifier("cancel-media-import")
             }
             if let failure = imports.failure {
@@ -309,19 +501,6 @@ struct HomeView: View {
         }
     }
 
-    private var choosePhoto: some View {
-        compactRow("Photos & videos", icon: "photo.on.rectangle") {
-            PhotosPicker(selection: $pickerItem, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current, photoLibrary: .shared()) {
-                Label("Float", systemImage: "pip.enter")
-            }.buttonStyle(CodActionStyle(compact: true))
-                .accessibilityLabel("Choose Photo or Video").accessibilityIdentifier("choose-photo")
-            PhotosPicker(selection: $cropPickerItem, matching: .images, photoLibrary: .shared()) {
-                Label("Crop", systemImage: "crop")
-            }.buttonStyle(CodActionStyle(emphasis: .secondary, compact: true))
-                .accessibilityLabel("Crop Photo").accessibilityIdentifier("crop-photo")
-        }
-    }
-
     private var setupCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Float straight from Photos", systemImage: "square.and.arrow.up")
@@ -349,42 +528,6 @@ struct HomeView: View {
                 .accessibilityIdentifier("hide-float-setup")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder private var screenshotActions: some View {
-        compactRow("Latest screenshot", icon: "iphone.gen3") {
-            Button { Task { await coordinator.floatLatestScreenshot(minimalUI: true) } } label: {
-                Label("Float", systemImage: "pip.enter")
-            }.buttonStyle(CodActionStyle(compact: true))
-                .accessibilityLabel("Float Latest Screenshot").accessibilityIdentifier("float-latest-screenshot")
-            Button { Task { await coordinator.captureLatestScreenshot() } } label: {
-                Label("Crop", systemImage: "crop")
-            }.buttonStyle(CodActionStyle(emphasis: .secondary, compact: true))
-                .accessibilityLabel("Crop Latest Screenshot").accessibilityIdentifier("crop-latest-screenshot")
-        }
-        Button { coordinator.pasteFromClipboard() } label: {
-            CodRowLabel(isLoadingPhoto ? "Loading…" : "Paste Image from Clipboard", systemImage: "doc.on.clipboard")
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }.buttonStyle(.plain).disabled(coordinator.isWorking || isLoadingPhoto)
-    }
-
-    private func compactRow<Actions: View>(_ title: String, icon: String, @ViewBuilder actions: () -> Actions) -> some View {
-        Group {
-            if textSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 8) {
-                    CodRowLabel(title, systemImage: icon)
-                    HStack(spacing: 8) { actions().labelStyle(.titleOnly) }
-                }
-            } else {
-                HStack(spacing: 12) {
-                    CodRowLabel(title, systemImage: icon)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    HStack(spacing: 8) { actions().labelStyle(.titleOnly) }.fixedSize()
-                }
-            }
-        }
-        .disabled(coordinator.isWorking || isLoadingPhoto)
     }
 
     private var quickShare: some View {
@@ -486,6 +629,17 @@ struct HomeView: View {
     }
 }
 
+/// A list row whose content sits straight on the page. The list still rounds
+/// the row's corners, so the padding keeps them off the content.
+private struct OpenRow: ViewModifier {
+    static let captionInsets = EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4)
+    func body(content: Content) -> some View {
+        content.padding(.vertical, 12)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+    }
+}
+
 /// Thumbnail loading is bounded by the store's cache.
 struct SnapThumbnail: View {
     let snap: Snap
@@ -500,4 +654,11 @@ struct SnapThumbnail: View {
         .task(id: snap.id) { image = store.thumbnail(for: snap) }
         .clipped()
     }
+}
+
+/// Section titles on the Float tab.
+struct SectionTitle: ViewModifier {
+  func body(content: Content) -> some View {
+    content.font(.title3.weight(.bold)).foregroundStyle(Color.primary).textCase(nil)
+  }
 }

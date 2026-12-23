@@ -32,9 +32,12 @@ struct FloatingToolEditor: View {
   @Environment(\.openURL) private var openURL
 
   init(kind: FloatingToolKind) {
-    var configuration = FloatingToolConfiguration(kind: kind)
-    configuration.fixEventDate()
+    // The same setup the tool's Float tab tile shows.
+    let configuration = ToolSetup.current(kind)
     _configuration = State(initialValue: configuration)
+    _focusMinutes = State(initialValue: String(Int(configuration.focusDuration / 60)))
+    _breakMinutes = State(initialValue: String(Int(configuration.breakDuration / 60)))
+    _focusSessions = State(initialValue: String(configuration.rounds))
   }
   init(configuration: FloatingToolConfiguration, savedReference: SavedReference? = nil, originalImage: UIImage? = nil) {
     var configuration = configuration
@@ -412,13 +415,20 @@ struct FloatingToolEditor: View {
       })
   }
 
-  /// Switching tools keeps colors but starts a fresh, unfloated setup.
+  /// Switching tools keeps colors and shape, and picks up that tool's last setup.
   private var kindSelection: Binding<FloatingToolKind> {
     Binding(
       get: { configuration.kind },
       set: { kind in
         guard kind != configuration.kind else { return }
-        configuration.kind = kind
+        var next = ToolSetup.current(kind)
+        next.palette = configuration.palette
+        next.customColors = configuration.customColors
+        next.windowShape = configuration.windowShape
+        configuration = next
+        focusMinutes = String(Int(next.focusDuration / 60))
+        breakMinutes = String(Int(next.breakDuration / 60))
+        focusSessions = String(next.rounds)
         session = nil
         errorMessage = nil
       })

@@ -71,15 +71,29 @@ struct CodRowLabel: View {
 }
 
 private struct CodFormStyle: ViewModifier {
+    let page: Color
     func body(content: Content) -> some View {
         content
             .environment(\.defaultMinListRowHeight, 48)
             .listSectionSpacing(20)
             .scrollContentBackground(.hidden)
-            .background(Color(.systemGroupedBackground))
+            .background(page)
     }
 }
 
 extension View {
-    func codFormStyle() -> some View { modifier(CodFormStyle()) }
+    func codFormStyle(page: Color = Color(.systemGroupedBackground)) -> some View { modifier(CodFormStyle(page: page)) }
+}
+
+/// The Float tab's page and cards: pale water, or the app icon's navy.
+extension Color {
+  static let codPage = dynamic(light: (0.902, 0.941, 0.953), dark: (0.055, 0.071, 0.169))
+  static let codCard = dynamic(light: (1, 1, 1), dark: (0.114, 0.137, 0.275))
+
+  private static func dynamic(light: (Double, Double, Double), dark: (Double, Double, Double)) -> Color {
+    Color(UIColor {
+      let c = $0.userInterfaceStyle == .dark ? dark : light
+      return UIColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
+    })
+  }
 }

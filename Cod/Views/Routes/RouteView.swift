@@ -49,6 +49,8 @@ struct RouteView: View {
                     .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
                 }
             }
+        case .nowFloating:
+            NavigationStack { NowFloatingView() }
         case let .saved(reference):
             NavigationStack { SavedReferenceEditor(reference: reference) }
         case let .web(url):

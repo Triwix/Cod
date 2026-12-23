@@ -11,13 +11,15 @@ enum PhotoLibraryService {
         case denied
         case noScreenshots
         case imageUnavailable
+        case itemUnavailable
         case saveFailed(String)
 
         var errorDescription: String? {
             switch self {
-            case .denied: return "Allow Photos access for Cod in iPhone Settings, or use Choose Photo without granting library access."
+            case .denied: return "Allow Photos access for Cod in iPhone Settings, or tap Photos & videos to choose one without granting library access."
             case .noScreenshots: return "No accessible screenshots found. Take a screenshot and let it save to Photos. With Limited Access, include that screenshot in your allowed photos."
             case .imageUnavailable: return "This screenshot couldn't be loaded. Open it in Photos, let it finish downloading, then try again."
+            case .itemUnavailable: return "This item couldn't be loaded. Open it in Photos, let it finish downloading, then try again."
             case let .saveFailed(reason): return reason
             }
         }
@@ -129,6 +131,17 @@ enum PhotoLibraryService {
         let status = await requestAccess(for: .readWrite)
         guard status == .authorized || status == .limited else { throw ServiceError.denied }
 
+        guard let asset = latestScreenshotAsset() else { throw ServiceError.noScreenshots }
+
+        let image = try await requestImage(for: asset)
+        return ScreenshotHit(
+            image: image,
+            localIdentifier: asset.localIdentifier
+        )
+    }
+
+    /// The newest accessible screenshot, without loading its picture.
+    static func latestScreenshotAsset() -> PHAsset? {
         let collections = PHAssetCollection.fetchAssetCollections(
             with: .smartAlbum, subtype: .smartAlbumScreenshots, options: nil
         )
@@ -151,13 +164,101 @@ enum PhotoLibraryService {
             )
             asset = PHAsset.fetchAssets(with: .image, options: options).firstObject
         }
-        guard let asset else { throw ServiceError.noScreenshots }
+        return asset
+    }
 
-        let image = try await requestImage(for: asset)
-        return ScreenshotHit(
-            image: image,
-            localIdentifier: asset.localIdentifier
-        )
+    // MARK: - Reading a chosen item
+
+    /// The original bytes of a photo, so an animated GIF keeps its motion.
+    static func imageData(for asset: PHAsset) async throws -> Data {
+        let options = PHImageRequestOptions()
+        options.isNetworkAccessAllowed = true
+        options.deliveryMode = .highQualityFormat
+        options.version = .current
+        return try await withCheckedThrowingContinuation { continuation in
+            PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { data, _, _, _ in
+                if let data { continuation.resume(returning: data) }
+                else { continuation.resume(throwing: ServiceError.itemUnavailable) }
+            }
+        }
+    }
+
+    /// Copies a video from Photos into Cod's temporary folder, stopping at the
+    /// same size limit as a picked video. The caller owns the copy.
+    static func videoFile(for asset: PHAsset) async throws -> URL {
+        let resources = PHAssetResource.assetResources(for: asset)
+        // An edited video has its result stored beside the original.
+        guard let resource = resources.first(where: { $0.type == .fullSizeVideo })
+            ?? resources.first(where: { $0.type == .video }) else { throw ServiceError.itemUnavailable }
+        let ext = (resource.originalFilename as NSString).pathExtension.lowercased()
+        let url = try TemporaryMedia.directory(.imports)
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension(["mp4", "mov", "m4v"].contains(ext) ? ext : "mov")
+        let copy = try VideoCopy(to: url)
+        do {
+            try await withTaskCancellationHandler {
+                try await copy.run(resource)
+            } onCancel: { copy.cancel() }
+            try Task.checkCancellation()
+            return url
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw error
+        }
+    }
+
+    /// One download, written as it arrives so a long video never sits in memory.
+    private final class VideoCopy: @unchecked Sendable {
+        private let lock = NSLock()
+        private let file: FileHandle
+        private var request: PHAssetResourceDataRequestID?
+        private var written = 0
+        private var failure: Error?
+        private var isCancelled = false
+
+        init(to url: URL) throws {
+            guard FileManager.default.createFile(atPath: url.path, contents: nil) else { throw ServiceError.itemUnavailable }
+            file = try FileHandle(forWritingTo: url)
+        }
+
+        func run(_ resource: PHAssetResource) async throws {
+            defer { try? file.close() }
+            let options = PHAssetResourceRequestOptions()
+            options.isNetworkAccessAllowed = true
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                let id = PHAssetResourceManager.default().requestData(for: resource, options: options) { [self] data in
+                    append(data)
+                } completionHandler: { [self] error in
+                    lock.lock(); let failure = failure ?? (isCancelled ? CancellationError() : error); lock.unlock()
+                    if let failure { continuation.resume(throwing: failure) } else { continuation.resume() }
+                }
+                lock.lock()
+                request = id
+                let stop = isCancelled || failure != nil
+                lock.unlock()
+                if stop { PHAssetResourceManager.default().cancelDataRequest(id) }
+            }
+        }
+
+        func cancel() { stop(CancellationError()) }
+
+        private func append(_ data: Data) {
+            lock.lock()
+            guard failure == nil, !isCancelled else { lock.unlock(); return }
+            written += data.count
+            let isTooLarge = written > VideoReference.maximumBytes
+            lock.unlock()
+            if isTooLarge { stop(VideoImportError.tooLarge); return }
+            do { try file.write(contentsOf: data) } catch { stop(error) }
+        }
+
+        private func stop(_ error: Error) {
+            lock.lock()
+            if error is CancellationError { isCancelled = true } else if failure == nil { failure = error }
+            let id = request
+            lock.unlock()
+            if let id { PHAssetResourceManager.default().cancelDataRequest(id) }
+        }
     }
 
     static func requestImage(for asset: PHAsset) async throws -> UIImage {

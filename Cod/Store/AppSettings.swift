@@ -101,6 +101,7 @@ final class AppSettings: ObservableObject {
         self.hapticsEnabled = defaults.object(forKey: Keys.hapticsEnabled) as? Bool ?? true
         self.smartRegions = defaults.object(forKey: Keys.smartRegions) as? Bool ?? true
         self.showMagnifier = defaults.object(forKey: Keys.showMagnifier) as? Bool ?? true
+        self.showsOwnPhotos = defaults.object(forKey: Keys.showsOwnPhotos) as? Bool ?? true
         self.lastSeenScreenshotID = defaults.string(forKey: Keys.lastSeenScreenshotID)
         self.hasDismissedFloatSetupTip = defaults.bool(forKey: Keys.hasDismissedFloatSetupTip)
         self.hasCompletedIntroduction = defaults.bool(forKey: Keys.hasCompletedIntroduction)
@@ -215,6 +216,12 @@ final class AppSettings: ObservableObject {
     @Published var saveToDedicatedAlbum: Bool { didSet { defaults.set(saveToDedicatedAlbum, forKey: Keys.saveToDedicatedAlbum) } }
     @Published var albumName: String { didSet { defaults.set(albumName, forKey: Keys.albumName) } }
 
+    // MARK: - Float tab
+
+    /// Shows the latest screenshot and newest photos and videos on the Float
+    /// tab. Off, or without Full Photos Access, Cod's own examples stand in.
+    @Published var showsOwnPhotos: Bool { didSet { defaults.set(showsOwnPhotos, forKey: Keys.showsOwnPhotos) } }
+
     // MARK: - Feel
 
     @Published var hapticsEnabled: Bool { didSet { defaults.set(hapticsEnabled, forKey: Keys.hapticsEnabled) } }
@@ -249,6 +256,7 @@ final class AppSettings: ObservableObject {
         static let hapticsEnabled = "hapticsEnabled"
         static let smartRegions = "smartRegions"
         static let showMagnifier = "showMagnifier"
+        static let showsOwnPhotos = "showsOwnPhotos"
         static let lastSeenScreenshotID = "lastSeenScreenshotID"
         static let hasDismissedFloatSetupTip = "hasDismissedFloatSetupTip"
         static let hasCompletedIntroduction = "hasCompletedIntroduction"

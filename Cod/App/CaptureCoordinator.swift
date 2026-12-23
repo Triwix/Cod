@@ -36,6 +36,8 @@ final class CaptureCoordinator: ObservableObject {
             /// The Text editor with text read from a document, a translation
             /// or a PDF; `teleprompter` opens it as a script.
             case text(String, teleprompter: Bool = false, note: String? = nil)
+            /// Controls for what's floating and any timers still running.
+            case nowFloating
         }
 
         let id = UUID()
