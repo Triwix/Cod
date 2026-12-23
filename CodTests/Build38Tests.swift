@@ -300,6 +300,8 @@ final class Build38Tests: XCTestCase {
     XCTAssertNil(coordinator.proPrompt)
     let snap = try XCTUnwrap(coordinator.store.snaps.first)
     XCTAssertEqual(snap.requiredFeature, .pdf)
+    // The list is written in the background.
+    try await wait { !SnapStore(baseDirectory: directory).snaps.isEmpty }
     let relaunched = try XCTUnwrap(SnapStore(baseDirectory: directory).snaps.first)
     XCTAssertEqual(relaunched.requiredFeature, .pdf)
     coordinator.floatSnap(relaunched)

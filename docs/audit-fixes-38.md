@@ -65,6 +65,13 @@ recent tools; imported scripts stay separate from the user's draft.
 - **Q3** A missing plan or trial in the local StoreKit file fails instead of
   skipping.
 
+## Testing Pro on a phone
+
+Debug builds on a device (Cod Test) have **Unlock Pro for testing** in Settings,
+on by default. Turn it off to see the free tier or try a sandbox purchase. It
+isn't compiled into Release, and `verify-store-build.sh` rejects a build that
+contains it.
+
 ## Verification
 
 - 368 unit tests: 365 pass, 3 StoreKit tests skip because Apple's local store

@@ -280,6 +280,8 @@ final class ProStore: ObservableObject {
   var isPro: Bool {
     #if DEBUG && targetEnvironment(simulator)
     if let override = Self.testOverride { return override }
+    #elseif DEBUG
+    if isUnlockedForTesting { return true }
     #endif
     return access.isPro
   }
@@ -416,5 +418,15 @@ final class ProStore: ObservableObject {
     }
     return UserDefaults.standard.object(forKey: key) as? Bool
   }()
+  #elseif DEBUG
+  private static let testUnlockKey = "cod.pro.testUnlock"
+  /// Cod Test on a phone can't buy the plans until they exist in App Store
+  /// Connect. On by default there; Settings can turn it off to check the free
+  /// tier or a sandbox purchase. Release builds don't contain this.
+  @Published var isUnlockedForTesting =
+    ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
+    && UserDefaults.standard.object(forKey: ProStore.testUnlockKey) as? Bool ?? true {
+    didSet { UserDefaults.standard.set(isUnlockedForTesting, forKey: Self.testUnlockKey) }
+  }
   #endif
 }

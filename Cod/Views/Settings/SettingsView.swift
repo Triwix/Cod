@@ -359,8 +359,11 @@ struct SettingsView: View {
 
     private var proSection: some View {
         Section {
+            #if DEBUG && !targetEnvironment(simulator)
+            Toggle("Unlock Pro for testing", isOn: $pro.isUnlockedForTesting)
+            #endif
             if pro.isPro {
-                LabeledContent("Cod Pro", value: pro.access.summary)
+                LabeledContent("Cod Pro", value: pro.access.isPro ? pro.access.summary : "Unlocked for testing")
                     .accessibilityIdentifier("settings-pro-status")
                 if pro.canManageSubscription {
                     Button("Manage Subscription") { managingSubscription = true }
