@@ -54,7 +54,8 @@ November 13, 2026. This build follows the owner's pricing direction:
 **When it appears:**
 - when someone floats a Pro feature
 - from Settings → Cod Pro
-- never at launch or during onboarding, and there are no ads
+- from the guide's last page, which says what Pro adds (added December 24, 2026)
+- never by itself, and there are no ads
 
 **What it shows:**
 - The feature that was tapped comes first, then the rest of Pro.

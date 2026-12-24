@@ -28,6 +28,7 @@ struct FloatingToolEditor: View {
   @State private var isStarting = false
   @State private var loadedDraft = false
   @State private var locationIsOff = false
+  @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.openURL) private var openURL
 
@@ -272,17 +273,19 @@ struct FloatingToolEditor: View {
         } header: {
           Text("Image set")
         } footer: {
-          Text(configuration.startsPaused
+          Text((configuration.slideRatio == nil ? "" : "Swipe the preview to change the window's shape. Fit shows whole pictures; the others crop them to fill the window. ") + (configuration.startsPaused
             ? "Opens paused on the first image. Use the floating window's skip buttons to step one image back or forward, or press play to advance on the timer."
-            : "Plays through the set once and stays on the last image. Use the floating window's skip buttons to step one image back or forward, and pause to stay on one.")
+            : "Plays through the set once and stays on the last image. Use the floating window's skip buttons to step one image back or forward, and pause to stay on one."))
         }
       }
-      Section("Window") {
-        FloatWindowShapePicker(selection: $configuration.windowShape)
-      }
-      Section("Appearance") {
+      Section {
         FloatingAppearancePicker(
-          palette: $configuration.palette, customColors: $configuration.customColors)
+          palette: $configuration.palette, customColors: $configuration.customColors,
+          hasText: configuration.kind != .slideshow)
+      } header: {
+        Text("Appearance")
+      } footer: {
+        if configuration.kind == .slideshow { Text("The background shows beside a picture that doesn't fill the window.") }
       }
       SavedReferenceSaveSection(name: savedReference?.name ?? "", id: savedReference?.id, original: originalImage) { name, id in
         SavedReference(id: id, name: name, detail: configuration.kind.title, tool: preparedConfiguration, originalFilename: savedReference?.originalFilename)
@@ -325,6 +328,10 @@ struct FloatingToolEditor: View {
     .navigationBarTitleDisplayMode(.inline)
     .scrollDismissesKeyboard(.interactively)
     .toolbar {
+      // Saved presets are pushed, so they have a Back button instead.
+      if savedReference == nil {
+        ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } }
+      }
       ToolbarItemGroup(placement: .keyboard) {
         if configuration.kind == .pomodoro {
           Spacer()
@@ -383,12 +390,12 @@ struct FloatingToolEditor: View {
     } catch { errorMessage = error.localizedDescription }
   }
 
-  /// Swipe the preview to change the window's shape; the Window row below
-  /// does the same.
+  /// Swipe the preview to change the window's shape.
   private func preview(at date: Date) -> some View {
     let config = preparedConfiguration
     return ShapeCarousel(
       selection: $configuration.windowShape,
+      shapes: configuration.windowShapes,
       label: "Tool preview",
       value: config.kind == .clock ? config.snapshot(elapsed: 0, date: date).value : nil
     ) { shape in

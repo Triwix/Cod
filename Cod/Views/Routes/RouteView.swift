@@ -35,8 +35,19 @@ struct RouteView: View {
         case let .pdf(reference):
             NavigationStack { PDFReferenceView(reference: reference) }
 
-        case let .video(reference, autoFloat, crop):
-            NavigationStack { FloatingVideoView(reference: reference, autoFloat: autoFloat, startsCropping: crop) }
+        case let .video(reference, autoFloat):
+            NavigationStack { FloatingVideoView(reference: reference, autoFloat: autoFloat) }
+        case let .picture(image, origin):
+            NavigationStack { PictureView(image: image, origin: origin) }
+        case let .newTool(kind):
+            NavigationStack { FloatingToolEditor(kind: kind) }
+        case .newText:
+            NavigationStack { FloatingTextView() }
+        case .safariGuide:
+            NavigationStack {
+                SafariVideoGuide()
+                    .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } } }
+            }
         case let .readable(image):
             NavigationStack { ReadableImageView(image: image) }
         case let .editor(configuration):
@@ -46,7 +57,6 @@ struct RouteView: View {
                     FloatingTextView(recent: configuration)
                 } else {
                     FloatingToolEditor(configuration: configuration)
-                    .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
                 }
             }
         case .nowFloating:

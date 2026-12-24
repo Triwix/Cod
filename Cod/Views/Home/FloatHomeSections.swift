@@ -92,28 +92,31 @@ private struct ActiveSessionPlayPause: View {
 struct RecentFloatsStrip: View {
   @ObservedObject var recents: RecentFloats
   @EnvironmentObject private var coordinator: CaptureCoordinator
+  @State private var hiddenBefore: CGFloat = 0
+  @State private var hiddenAfter: CGFloat = 0
+
+  /// One line has room for a time or a place, not for a whole sentence.
+  private static func short(_ detail: String) -> String {
+    detail.count > 20 ? detail.prefix(19).trimmingCharacters(in: .whitespaces) + "…" : detail
+  }
 
   var body: some View {
     ScrollView(.horizontal, showsIndicators: false) {
-      HStack(spacing: 10) {
+      HStack(spacing: 8) {
         ForEach(recents.forHome) { item in
           Button {
             coordinator.floatRecent(item.configuration)
           } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: 7) {
               Image(systemName: item.configuration.kind.icon)
-                .font(.body.weight(.medium)).foregroundStyle(Color.accentColor)
-              VStack(alignment: .leading, spacing: 1) {
-                Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                if !item.detail.isEmpty {
-                  Text(item.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-              }
-              Image(systemName: item.isStarred ? "star.fill" : "play.fill").font(.caption)
-                .foregroundStyle(item.isStarred ? Color.yellow : Color.secondary)
+                .font(.subheadline.weight(.medium)).foregroundStyle(Color.accentColor)
+              Text(item.title).fontWeight(.semibold)
+              if !item.detail.isEmpty { Text(Self.short(item.detail)).foregroundStyle(.secondary) }
+              if item.isStarred { Image(systemName: "star.fill").font(.caption).foregroundStyle(.yellow) }
             }
-            .padding(.horizontal, 12).frame(minHeight: 52)
-            .background(Color.codCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .font(.subheadline).lineLimit(1)
+            .padding(.horizontal, 12).frame(minHeight: 44)
+            .background(Color.codCard, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
           }
           .buttonStyle(.plain)
           .disabled(coordinator.isWorking)
@@ -135,6 +138,39 @@ struct RecentFloatsStrip: View {
         }
       }
       .padding(.vertical, 2)
+      .modifier(ScrolledEdges(start: $hiddenBefore, end: $hiddenAfter))
+    }
+    .mask {
+      HStack(spacing: 0) {
+        fade(hiddenBefore, from: .leading)
+        Color.black
+        fade(hiddenAfter, from: .trailing)
+      }
+    }
+  }
+
+  /// Softens an edge only while something is scrolled past it.
+  private func fade(_ hidden: CGFloat, from edge: UnitPoint) -> some View {
+    LinearGradient(
+      colors: [.black.opacity(1 - hidden), .black], startPoint: edge, endPoint: edge == .leading ? .trailing : .leading)
+      .frame(width: 36)
+  }
+}
+
+/// How much of a row is scrolled past each end, from 0 (none) to 1.
+private struct ScrolledEdges: ViewModifier {
+  @Binding var start: CGFloat
+  @Binding var end: CGFloat
+
+  func body(content: Content) -> some View {
+    content.background {
+      GeometryReader { space in
+        let shown = space.bounds(of: .scrollView) ?? CGRect(origin: .zero, size: space.size)
+        let before = min(1, max(0, shown.minX / 24)), after = min(1, max(0, (space.size.width - shown.maxX) / 24))
+        Color.clear
+          .onChange(of: before, initial: true) { start = before }
+          .onChange(of: after, initial: true) { end = after }
+      }
     }
   }
 }
@@ -159,12 +195,13 @@ struct SafariVideoGuide: View {
       }
       Section {
         Text("Safari runs the floating video, so it keeps playing with the page's own sound and controls. Some sites don't allow Picture in Picture.")
+        Text("Have a YouTube or web link instead? **Video from a Link** on the Float tab opens the page here in Cod.")
         Text("The extension doesn't read, store or send anything from the pages you visit.")
           .font(.footnote).foregroundStyle(.secondary)
       } header: { Text("Good to know") }
     }
     .codFormStyle()
-    .navigationTitle("Web Video")
+    .navigationTitle("Safari Video")
     .navigationBarTitleDisplayMode(.inline)
   }
 

@@ -8,7 +8,7 @@ The source and artifact checks have no experimental bypass.
 ## How to use
 
 1. **Shared photo:** tap **Add Float with Cod** on Cod's Float tab. Choose
-   Shortcuts and approve Add Shortcut. The installer also remains in Settings →
+   Shortcuts and approve Add Shortcut. The installer also remains in Shortcuts →
    Set up fast floating after the Home tip is hidden.
    Then Photos → Share → **Float with Cod** in the action list. The workflow
    explicitly accepts Images and passes Shortcut Input to FloatWithCodIntent.

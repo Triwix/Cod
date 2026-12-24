@@ -21,7 +21,9 @@ struct RootView: View {
     private var overlayContent: some View {
         ZStack {
             TabView(selection: $selectedTab) {
-                HomeView(showRecents: { selectedTab = 1 })
+                HomeView(
+                    showRecents: { selectedTab = 1 },
+                    showGuide: { withAnimation(.easeOut(duration: 0.25)) { showsIntroduction = true } })
                     .tabItem { Label("Float", systemImage: "pip.enter") }
                     .tag(0)
 
@@ -29,9 +31,13 @@ struct RootView: View {
                     .tabItem { Label("Recents", systemImage: "clock.arrow.circlepath") }
                     .tag(1)
 
+                ShortcutsView()
+                    .tabItem { Label("Shortcuts", systemImage: "square.2.layers.3d") }
+                    .tag(2)
+
                 SettingsView()
                     .tabItem { Label("Settings", systemImage: "gearshape") }
-                    .tag(2)
+                    .tag(3)
             }
 
             // An overlay rather than a sheet, so anything sent to Cod while
@@ -75,7 +81,7 @@ struct RootView: View {
                 workingIndicator.zIndex(3)
             }
         }
-        .toast($coordinator.toast)
+        .toast(coordinator.route == nil ? $coordinator.toast : .constant(nil))
     }
 
     private var inputContent: some View {
@@ -143,6 +149,8 @@ struct RootView: View {
                 .environmentObject(settings)
                 .environmentObject(ProStore.shared)
                 .proPrompts(inRoute: true)
+                // The one behind is covered by this screen.
+                .toast($coordinator.toast, edge: .bottom)
         }
         .proPrompts()
         // A Shortcut can hand us an image directly (Take Screenshot → Crop With

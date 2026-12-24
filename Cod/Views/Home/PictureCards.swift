@@ -1,91 +1,69 @@
 import SwiftUI
 
-/// The three newest photos and videos, newest and largest first, then a button
-/// to the whole library. Tap one to float it, or its Crop button to crop it.
-struct LibraryGrid: View {
+/// Four pictures: the latest screenshot, the newest photo or video, and beside
+/// them the second newest above See all. Tapping one opens it, to float or crop.
+struct PictureRow: View {
   @ObservedObject var photos: HomePhotos
   let height: CGFloat
   let playsClips: Bool
-  let onFloat: (HomePhoto) -> Void
-  let onCropItem: (HomePhoto) -> Void
+  let onOpen: (HomePhoto) -> Void
+  let onScreenshot: () -> Void
   let onChoose: () -> Void
-  /// Chooses any photo from the library, then crops it.
-  let onCrop: () -> Void
-  @Environment(\.dynamicTypeSize) private var textSize
 
   private let gap: CGFloat = 4
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      GeometryReader { space in
-        // Half, a quarter and a quarter.
-        let side = (space.size.width - gap * 2) / 4
-        HStack(spacing: gap) {
-          if photos.isShowingOwn, !photos.recent.isEmpty { ownPictures(side: side) } else { examples(side: side) }
-          seeAll.frame(width: side)
+    GeometryReader { space in
+      let width = space.size.width - gap * 2
+      HStack(spacing: gap) {
+        screenshot.frame(width: width * 0.37)
+        newest.frame(maxWidth: .infinity)
+        VStack(spacing: gap) {
+          second
+          seeAll
         }
+        .frame(width: width * 0.26)
       }
-      .frame(height: height)
-      .modifier(PictureFrame())
-      caption
     }
+    .frame(height: height)
+    .modifier(PictureFrame())
   }
 
-  private var seeAll: some View {
-    Button(action: onChoose) {
-      VStack(spacing: 6) {
-        Image(systemName: "photo.on.rectangle.angled").font(.title3.weight(.medium)).foregroundStyle(Color.accentColor)
-        Text("See all").font(.footnote.weight(.semibold)).foregroundStyle(.primary)
-          .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6)
-      }
-      .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-      .padding(4)
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
-      .background(Color.codCard)
-      .contentShape(Rectangle())
+  private var showsOwn: Bool { photos.isShowingOwn && !photos.recent.isEmpty }
+
+  // MARK: Pictures
+
+  private var screenshot: some View {
+    let isMissing = photos.isShowingOwn && photos.screenshot == nil
+    return Button(action: onScreenshot) {
+      // The top of a screenshot says the most about it.
+      PreviewPicture(
+        image: photos.isShowingOwn ? photos.screenshot?.image : UIImage(named: "ExampleScreenshot"),
+        plays: false, alignment: .top)
+        .overlay {
+          if isMissing { Image(systemName: "camera.viewfinder").font(.title3).foregroundStyle(.secondary) }
+        }
+        .overlay(alignment: .bottom) { PictureLabel(text: isMissing ? "No screenshots yet" : "Latest screenshot") }
+        .contentShape([.interaction, .accessibility], Rectangle())
     }
     .buttonStyle(PicturePressStyle())
-    .accessibilityLabel("Choose Photos or Videos")
-    .accessibilityHint("One floats by itself. Several photos become an image set.")
-    .accessibilityIdentifier("choose-photo")
+    .accessibilityLabel("Latest Screenshot")
+    .accessibilityIdentifier("latest-screenshot")
   }
 
-  private var caption: some View {
-    let layout = textSize.isAccessibilitySize
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 8))
-    return layout {
-      Text("Photos & videos").font(.subheadline.weight(.semibold))
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-      Button(action: onCrop) {
-        Text("Crop another photo").font(.footnote).foregroundStyle(Color.accentColor)
-          .frame(minHeight: 44).contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .accessibilityHint("Choose a photo, then crop it")
-      .accessibilityIdentifier("crop-photo")
-    }
-    .frame(minHeight: 44)
+  @ViewBuilder private var newest: some View {
+    if showsOwn { slot(0) } else { example("ExampleKoi", clip: .example) }
   }
 
-  @ViewBuilder private func ownPictures(side: CGFloat) -> some View {
+  @ViewBuilder private var second: some View {
+    if !showsOwn { example("ExampleLake") } else if photos.recent.count > 1 { slot(1) }
+  }
+
+  private func slot(_ index: Int) -> some View {
+    let photo = photos.recent[index]
     // One moving picture at a time.
-    let moving = photos.recent.first(where: \.isVideo)?.id
-    if let main = photos.recent.first {
-      slot(main, index: 0, plays: main.id == moving).frame(maxWidth: .infinity)
-    }
-    if photos.recent.count > 1 {
-      VStack(spacing: gap) {
-        ForEach(Array(photos.recent.enumerated().dropFirst()), id: \.element.id) { index, photo in
-          slot(photo, index: index, plays: photo.id == moving)
-        }
-      }
-      .frame(width: side)
-    }
-  }
-
-  private func slot(_ photo: HomePhoto, index: Int, plays: Bool) -> some View {
-    Button { onFloat(photo) } label: {
+    let plays = photo.id == photos.recent.first(where: \.isVideo)?.id
+    return Button { onOpen(photo) } label: {
       PreviewPicture(
         image: photo.image, clip: photo.isVideo ? .asset(photo.asset) : nil, plays: playsClips && plays)
         .overlay(alignment: .topTrailing) {
@@ -101,14 +79,8 @@ struct LibraryGrid: View {
         .contentShape([.interaction, .accessibility], Rectangle())
     }
     .buttonStyle(PicturePressStyle())
-    .accessibilityLabel("Float \(name(of: photo))")
+    .accessibilityLabel("Open \(name(of: photo))")
     .accessibilityIdentifier("home-photo-\(index + 1)")
-    .overlay(alignment: .bottomTrailing) {
-      Button { onCropItem(photo) } label: { CropChip(showsTitle: index == 0) }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Crop \(name(of: photo))")
-        .accessibilityIdentifier("crop-home-photo-\(index + 1)")
-    }
   }
 
   private func name(of photo: HomePhoto) -> String {
@@ -117,74 +89,101 @@ struct LibraryGrid: View {
   }
 
   /// Cod's own pictures. They stand for the library, so they open it.
-  @ViewBuilder private func examples(side: CGFloat) -> some View {
-    example("ExampleKoi", clip: .example, showsTitle: true).frame(maxWidth: .infinity)
-    VStack(spacing: gap) {
-      example("ExampleLake")
-      example("ExampleDunes")
-    }
-    .frame(width: side)
-  }
-
-  private func example(_ name: String, clip: LoopingClip.Source? = nil, showsTitle: Bool = false) -> some View {
+  private func example(_ name: String, clip: LoopingClip.Source? = nil) -> some View {
     Button(action: onChoose) { PreviewPicture(image: UIImage(named: name), clip: clip, plays: playsClips) }
       .buttonStyle(PicturePressStyle())
-      .overlay(alignment: .bottomTrailing) {
-        Button(action: onCrop) { CropChip(showsTitle: showsTitle) }.buttonStyle(.plain)
-      }
-      // See all and Crop another photo do the same.
+      // See all does the same.
       .accessibilityHidden(true)
+  }
+
+  // MARK: See all
+
+  private var seeAll: some View {
+    let roll = showsOwn ? photos.roll : ExampleRoll.pictures
+    return Button(action: onChoose) {
+      Group {
+        if let columns = RollMosaic.columns(for: roll.count) {
+          RollMosaic(pictures: roll, columns: columns)
+            .overlay(alignment: .bottom) { PictureLabel(text: "See all") }
+        } else {
+          // Too few pictures to look like a library.
+          VStack(spacing: 6) {
+            Image(systemName: "photo.on.rectangle.angled").font(.title3.weight(.medium)).foregroundStyle(Color.accentColor)
+            Text("See all").font(.footnote.weight(.semibold)).foregroundStyle(.primary)
+              .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6)
+          }
+          .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+          .padding(4)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .background(Color.codCard)
+        }
+      }
+      .contentShape([.interaction, .accessibility], Rectangle())
+    }
+    .buttonStyle(PicturePressStyle())
+    .accessibilityLabel("Choose Photos or Videos")
+    .accessibilityHint("Choose one to float or crop, or several photos for an image set.")
+    .accessibilityIdentifier("choose-photo")
   }
 }
 
-/// Tap to float the latest screenshot. The smaller Crop button crops it first.
-struct ScreenshotRow: View {
-  @ObservedObject var photos: HomePhotos
-  let onFloat: () -> Void
-  let onCrop: () -> Void
-  @ScaledMetric(relativeTo: .subheadline) private var side = 84.0
+/// A short name over the bottom of a picture.
+private struct PictureLabel: View {
+  let text: String
+  var body: some View {
+    Text(text).font(.footnote.weight(.semibold)).foregroundStyle(.white)
+      .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6)
+      .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+      .padding(.horizontal, 4).padding(.top, 24).padding(.bottom, 7)
+      .frame(maxWidth: .infinity)
+      .background(LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .center))
+      .allowsHitTesting(false)
+  }
+}
+
+/// Tiny square pictures, like the Photos app zoomed out.
+struct RollMosaic: View {
+  let pictures: [UIImage]
+  let columns: Int
+
+  nonisolated static let most = 9
+  /// Three by three, two by two with fewer, none with too few.
+  nonisolated static func columns(for count: Int) -> Int? { count >= most ? 3 : count >= 4 ? 2 : nil }
 
   var body: some View {
-    Button(action: onFloat) {
-      HStack(spacing: 12) {
-        // The top of a screenshot says the most about it.
-        PreviewPicture(
-          image: photos.isShowingOwn ? photos.screenshot?.image : UIImage(named: "ExampleScreenshot"),
-          plays: false, alignment: .top)
-          .overlay {
-            if photos.isShowingOwn, photos.screenshot == nil {
-              Image(systemName: "camera.viewfinder").font(.title3).foregroundStyle(.secondary)
-            }
+    VStack(spacing: 1.5) {
+      ForEach(0..<columns, id: \.self) { row in
+        HStack(spacing: 1.5) {
+          ForEach(0..<columns, id: \.self) { column in
+            Color(.secondarySystemFill)
+              .overlay { Image(uiImage: pictures[row * columns + column]).resizable().scaledToFill() }
+              .clipped()
           }
-          .frame(width: min(side, 120), height: min(side, 120))
-        VStack(alignment: .leading, spacing: 2) {
-          Text("Latest screenshot").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-          Text(detail).font(.footnote).foregroundStyle(.secondary)
         }
-        .multilineTextAlignment(.leading).minimumScaleFactor(0.7)
-        Spacer(minLength: 84)
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .background(Color.codCard)
-      .modifier(PictureFrame())
     }
-    .buttonStyle(PicturePressStyle())
-    .accessibilityLabel("Float Latest Screenshot")
-    .accessibilityIdentifier("float-latest-screenshot")
-    .overlay(alignment: .trailing) {
-      Button(action: onCrop) { CropChip(showsTitle: true) }
-        .buttonStyle(.plain)
-        .padding(.trailing, 4)
-        .accessibilityLabel("Crop Latest Screenshot")
-        .accessibilityIdentifier("crop-latest-screenshot")
-    }
+    .accessibilityHidden(true)
   }
+}
 
-  private var detail: String {
-    guard photos.isShowingOwn else { return "Tap to float" }
-    guard let screenshot = photos.screenshot else { return "No screenshots yet" }
-    return screenshot.asset.creationDate?.formatted(date: .abbreviated, time: .shortened) ?? "Tap to float"
-  }
+/// Small pieces of Cod's example pictures, for See all without photo access.
+@MainActor
+private enum ExampleRoll {
+  static let pictures: [UIImage] = {
+    let names = ["ExampleLake", "ExampleKoi", "ExampleDunes", "ExampleScreenshot"]
+    let sources = names.compactMap { UIImage(named: $0)?.preparingThumbnail(of: CGSize(width: 400, height: 400))?.cgImage }
+    guard sources.count == names.count else { return [] }
+    // Which picture, then where in it and how much of its shorter side.
+    let pieces: [(Int, Double, Double, Double)] = [
+      (2, 0.2, 0.9, 0.7), (1, 0.3, 0.4, 0.6), (3, 0.5, 0, 0.9), (1, 0.7, 0.8, 0.5), (0, 0.8, 0.25, 0.4), (2, 0.5, 0, 0.8),
+      (0, 0.2, 1, 0.5), (3, 0.4, 0.7, 0.8), (1, 0.5, 0.5, 1),
+    ]
+    return pieces.compactMap { index, x, y, part in
+      let source = sources[index], side = Double(min(source.width, source.height)) * part
+      let area = CGRect(x: (Double(source.width) - side) * x, y: (Double(source.height) - side) * y, width: side, height: side)
+      return source.cropping(to: area.integral).map { UIImage(cgImage: $0) }
+    }
+  }()
 }
 
 /// Shown while Cod's examples stand in for the person's own pictures.
@@ -213,24 +212,6 @@ struct OwnPhotosRow: View {
       .accessibilityLabel("Keep examples")
       .accessibilityIdentifier("keep-example-photos")
     }
-  }
-}
-
-/// The word appears once, on the largest picture, to explain the icon.
-private struct CropChip: View {
-  let showsTitle: Bool
-  var body: some View {
-    HStack(spacing: 5) {
-      Image(systemName: "crop")
-      if showsTitle { Text("Crop") }
-    }
-      .font(.footnote.weight(.semibold)).foregroundStyle(.white)
-      .padding(.horizontal, showsTitle ? 10 : 0).frame(minWidth: 30, minHeight: 30)
-      .background(.black.opacity(0.72), in: Capsule())
-      .padding(7)
-      .frame(minWidth: 44, minHeight: 44)
-      .contentShape(Rectangle())
-      .dynamicTypeSize(...DynamicTypeSize.accessibility1)
   }
 }
 

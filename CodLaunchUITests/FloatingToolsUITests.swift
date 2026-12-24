@@ -345,8 +345,7 @@ final class FloatingToolsUITests: XCTestCase {
         XCTAssertTrue(cod.staticTexts["library-history-heading"].exists)
         capture("Library - history remains available")
         openTools()
-        let guide = cod.buttons["Floating guide & setup"]
-        reveal(guide)
+        XCTAssertTrue(cod.buttons["open-guide"].isHittable)
         XCTAssertFalse(cod.staticTexts["Recent items"].exists)
         XCTAssertFalse(cod.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Open saved '")).firstMatch.exists)
         capture("Float home - no duplicated recent items")
@@ -387,7 +386,7 @@ final class FloatingToolsUITests: XCTestCase {
         back.tap()
         XCTAssertTrue(cod.navigationBars["Cod"].waitForExistence(timeout: 8), cod.debugDescription)
         // A running alarm stays within reach on every tab, not only Float.
-        for tab in ["Recents", "Settings", "Float"] {
+        for tab in ["Recents", "Shortcuts", "Settings", "Float"] {
             tapMainTab(tab)
             XCTAssertTrue(cod.buttons["now-floating"].waitForExistence(timeout: 5), "No timer bar on \(tab)")
         }
@@ -447,9 +446,14 @@ final class FloatingToolsUITests: XCTestCase {
     private func reveal(_ element: XCUIElement, towardTop: Bool = false) {
         // In landscape, iOS can report a clipped lazy-list row as hittable
         // even with its center ABOVE the navigation bar. Check real geometry.
+        /// An open page's own list; the Float tab's sits behind it.
+        var settingsList: XCUIElement {
+            let own = cod.collectionViews["float-settings"]
+            return own.exists ? own : cod.collectionViews.firstMatch
+        }
         func viewport() -> CGRect {
             let window = cod.windows.allElementsBoundByIndex.map(\.frame).max(by: { $0.width * $0.height < $1.width * $1.height }) ?? .zero
-            let scroll = cod.collectionViews.firstMatch
+            let scroll = settingsList
             let pinned = element.exists && ["float-tool", "float-text", "float-pdf-page", "crop-pdf-region"].contains(element.identifier)
             let bounds = scroll.exists && !pinned ? scroll.frame.intersection(window) : window
             var top = max(window.minY + 80, bounds.minY + 8)
@@ -461,12 +465,16 @@ final class FloatingToolsUITests: XCTestCase {
         }
         func visible() -> Bool {
             guard element.exists, element.isHittable else { return false }
+            // Pinned above the list, so it never scrolls.
+            if cod.collectionViews["float-settings"].exists, element.frame.maxY <= settingsList.frame.minY { return true }
             let bounds = viewport()
             return element.frame.midY > bounds.minY && element.frame.midY < bounds.maxY
         }
-        for _ in 0..<14 {
+        // A long pull down at the top of a list closes its page.
+        let sheet = cod.navigationBars.buttons["Close"].exists
+        for _ in 0..<(sheet && towardTop ? 30 : 14) {
             if visible() { return }
-            let scroll = cod.collectionViews.firstMatch
+            let scroll = settingsList
             let down = towardTop || (element.exists && !element.frame.isEmpty && element.frame.midY < viewport().midY)
             if scroll.exists {
                 let bounds = viewport()
@@ -483,7 +491,7 @@ final class FloatingToolsUITests: XCTestCase {
                 }
                 let x = bounds.minX + 8
                 let first = CGPoint(x: x, y: down ? bounds.minY + bounds.height * 0.25 : bounds.minY + bounds.height * 0.75)
-                let last = CGPoint(x: x, y: down ? bounds.minY + bounds.height * 0.65 : bounds.minY + bounds.height * 0.35)
+                let last = CGPoint(x: x, y: down ? bounds.minY + bounds.height * (sheet ? 0.42 : 0.65) : bounds.minY + bounds.height * 0.35)
                 let origin = scroll.coordinate(withNormalizedOffset: .zero)
                 let start = origin.withOffset(CGVector(dx: first.x - scroll.frame.minX, dy: first.y - scroll.frame.minY))
                 let end = origin.withOffset(CGVector(dx: last.x - scroll.frame.minX, dy: last.y - scroll.frame.minY))
@@ -512,21 +520,18 @@ final class FloatingToolsUITests: XCTestCase {
         XCTAssertEqual(cod.pickers["timer-seconds"].pickerWheels.firstMatch.value as? String, "3")
     }
 
-    func testPicturesHaveASmallerCropButtonInside() {
+    func testTheLatestScreenshotIsOneButtonBesideTheLibrary() {
         openTools()
         let photo = cod.buttons["choose-photo"]
         reveal(photo)
-        let cropPhoto = cod.buttons["crop-photo"]
-        let float = cod.buttons["float-latest-screenshot"]
-        let crop = cod.buttons["crop-latest-screenshot"]
-        XCTAssertTrue(float.isHittable); XCTAssertTrue(crop.isHittable); XCTAssertTrue(cropPhoto.isHittable)
-        // The picture is the Float button; Crop is a small part of its corner.
-        XCTAssertTrue(float.frame.insetBy(dx: -2, dy: -2).contains(crop.frame))
-        XCTAssertLessThan(crop.frame.width * crop.frame.height, float.frame.width * float.frame.height / 3)
-        XCTAssertGreaterThan(float.frame.minY, photo.frame.maxY)
-        XCTAssertGreaterThanOrEqual(cropPhoto.frame.height, 44)
+        let screenshot = cod.buttons["latest-screenshot"]
+        XCTAssertTrue(screenshot.isHittable)
+        XCTAssertLessThan(screenshot.frame.maxX, photo.frame.minX, "The latest screenshot comes first, See all last")
         XCTAssertGreaterThanOrEqual(photo.frame.height, 44)
-        capture("Pictures - tap to float, Crop inside")
+        // Crop waits in the picture that opens.
+        XCTAssertFalse(cod.buttons["crop-latest-screenshot"].exists)
+        XCTAssertFalse(cod.buttons["crop-photo"].exists)
+        capture("Pictures - one tap target each")
     }
 
     func testUnifiedMediaAndFileChoicesReplaceSeparateVideoAndPDFRows() {
@@ -616,7 +621,6 @@ final class FloatingToolsUITests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 8), .completed)
             capture("Timer close - keep running \(keepRunning)")
             if keepRunning { playback.tap() }
-            cod.navigationBars.buttons.element(boundBy: 0).tap()
             cod.navigationBars.buttons.element(boundBy: 0).tap()
         }
     }

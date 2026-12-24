@@ -124,6 +124,18 @@ enum ProCopy {
     return trial.map { "Start \($0.title) Free Trial" } ?? "Subscribe"
   }
 
+  /// The offer on the guide's last page. Prices only appear once the App
+  /// Store has sent them; the full terms are on the Pro screen it opens.
+  static func offer(yearly: String?, trial: TrialLength?) -> String {
+    guard let yearly else { return "Videos, documents, scripts and every tool in one upgrade. Pay monthly, yearly or just once." }
+    if let trial { return "Try all of it free for \(trial.phrase), then \(yearly) a year until you cancel. Monthly and one-time plans too." }
+    return "Get all of it for \(yearly) a year until you cancel. Monthly and one-time plans too."
+  }
+
+  static func offerButton(trial: TrialLength?) -> String {
+    trial.map { "Try Pro Free for \($0.phrase.capitalized)" } ?? "Get Cod Pro"
+  }
+
   static func disclosure(_ plan: ProPlan, price: String, trial: TrialLength?) -> String {
     guard plan.isSubscription else {
       return "One payment of \(price). Pro stays unlocked on your devices and works with Family Sharing."

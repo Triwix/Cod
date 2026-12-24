@@ -61,7 +61,7 @@ struct RecentFloat: Codable, Identifiable, Equatable {
   /// The setup's own detail, plus the window shape when it isn't the
   /// default, so two setups never look identical in the list.
   var detail: String {
-    let shape = configuration.windowShape == .wide || configuration.kind == .document
+    let shape = [.wide, .original].contains(configuration.windowShape) || configuration.kind == .document
       ? nil : configuration.windowShape.ratio
     return [baseDetail, shape].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ")
   }

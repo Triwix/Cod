@@ -94,6 +94,7 @@ private struct FittedPreviewLayout: Layout {
 /// and the shapes on either side show faded so it's clear you can swipe.
 struct ShapeCarousel: View {
   @Binding var selection: FloatWindowShape
+  var shapes = FloatWindowShape.allCases
   let label: String
   var value: String? = nil
   let render: (FloatWindowShape) -> UIImage
@@ -113,7 +114,7 @@ struct ShapeCarousel: View {
         let itemWidth = geometry.size.width * Self.itemShare
         ScrollView(.horizontal, showsIndicators: false) {
           HStack(spacing: Self.overlap) {
-            ForEach(FloatWindowShape.allCases) { shape in
+            ForEach(shapes) { shape in
               let selected = shape == selection
               FloatingPreviewImage(
                 image: render(shape),
@@ -161,7 +162,7 @@ struct ShapeCarousel: View {
         .font(.footnote.weight(.semibold)).monospacedDigit()
         .foregroundStyle(.secondary)
       HStack(spacing: 5) {
-        ForEach(FloatWindowShape.allCases) { shape in
+        ForEach(shapes) { shape in
           Circle()
             .fill(shape == selection ? Color.primary : Color.secondary.opacity(0.4))
             .frame(width: 6, height: 6)
@@ -173,11 +174,10 @@ struct ShapeCarousel: View {
     .accessibilityValue("\(selection.title), \(selection.ratio)")
     .accessibilityHint("Swipe the preview, or swipe up or down here, to change it")
     .accessibilityAdjustableAction { direction in
-      let all = FloatWindowShape.allCases
-      guard let index = all.firstIndex(of: selection) else { return }
+      guard let index = shapes.firstIndex(of: selection) else { return }
       switch direction {
-      case .increment: if index + 1 < all.count { selection = all[index + 1] }
-      case .decrement: if index > 0 { selection = all[index - 1] }
+      case .increment: if index + 1 < shapes.count { selection = shapes[index + 1] }
+      case .decrement: if index > 0 { selection = shapes[index - 1] }
       @unknown default: break
       }
     }

@@ -1,8 +1,8 @@
 import StoreKit
 import SwiftUI
 
-/// The Cod Pro screen. It only appears when someone taps a Pro feature or
-/// opens it from Settings: never at launch, and never as an ad.
+/// The Cod Pro screen. It only appears when someone taps a Pro feature or asks
+/// for it from the guide, the Float tab or Settings: never by itself.
 struct ProView: View {
   var feature: ProFeature?
 

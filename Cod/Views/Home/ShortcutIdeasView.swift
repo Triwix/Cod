@@ -4,34 +4,19 @@ import SwiftUI
 /// What Shortcuts can do with Cod beyond the three ready-made ones.
 struct ShortcutIdeasView: View {
   @EnvironmentObject private var pro: ProStore
-  @State private var installingShortcut: FloatShortcut?
-
-  /// The name Siri listens for, which is the one under the icon.
-  static let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Cod"
 
   var body: some View {
     CodList {
       Section {
-        phrase("Float Stopwatch", "Or Current Time, World Clock, Pomodoro, System Monitor or Speedometer")
-        phrase("Float my latest screenshot", "The whole screenshot, straight away")
-        phrase("Snip", "Opens your latest screenshot ready to crop", id: "idea-snip")
-        phrase("Stop floating", "Closes the window")
+        SiriPhrases()
       } header: {
         Label("Ask Siri · no setup", systemImage: "mic")
       } footer: {
-        Text("These also show up when you search for Cod in Spotlight.\(pro.isPro ? "" : " World Clock, Pomodoro, System Monitor and Speedometer need Cod Pro to float.")")
+        SiriPhrases.Note()
       }
 
       Section {
-        ForEach(FloatShortcut.allCases) { shortcut in
-          if shortcut.fileURL != nil {
-            Button { installingShortcut = shortcut } label: {
-              CodRowLabel(shortcut.rawValue, systemImage: "plus.circle", detail: shortcut.use)
-                .foregroundStyle(Color.primary)
-            }
-            .accessibilityHint("Opens the share sheet. Choose Shortcuts, then Add Shortcut.")
-          }
-        }
+        ReadyMadeShortcuts()
       } header: {
         Label("Ready-made", systemImage: "square.and.arrow.down")
       } footer: {
@@ -86,9 +71,6 @@ struct ShortcutIdeasView: View {
     .codFormStyle()
     .navigationTitle("Shortcut Ideas")
     .navigationBarTitleDisplayMode(.inline)
-    .sheet(item: $installingShortcut) { shortcut in
-      if let url = shortcut.fileURL { ShortcutInstaller(url: url) }
-    }
   }
 
   /// Every action Cod adds to the Shortcuts app.
@@ -98,15 +80,6 @@ struct ShortcutIdeasView: View {
     "Open Video Link With Cod", "Float PDF Page With Cod", "Open Document With Cod",
     "Float Saved Reference", "Stop Floating",
   ]
-
-  private func phrase(_ words: String, _ detail: String, id: String? = nil) -> some View {
-    VStack(alignment: .leading, spacing: 4) {
-      Text("“\(words) with \(Self.appName)”").font(.body.weight(.medium))
-      Text(detail).font(.footnote).foregroundStyle(.secondary)
-    }
-    .accessibilityElement(children: .combine)
-    .accessibilityIdentifier(id ?? "idea-phrase")
-  }
 
   private func idea(_ title: String, _ icon: String, _ steps: String, needsPro: Bool = false) -> some View {
     HStack(alignment: .top, spacing: 12) {
@@ -126,15 +99,5 @@ struct ShortcutIdeasView: View {
     }
     .padding(.vertical, 2)
     .accessibilityElement(children: .combine)
-  }
-}
-
-private extension FloatShortcut {
-  var use: String {
-    switch self {
-    case .shareImage: return "Share a picture from any app and it floats"
-    case .screenshot: return "For Back Tap: floats what's on screen"
-    case .screenshotCrop: return "For Back Tap: opens what's on screen to crop"
-    }
   }
 }

@@ -1,7 +1,6 @@
 import XCTest
 
-/// The Float tab: tap a picture or tool to float it, or its smaller button to
-/// change it first.
+/// The Float tab: a tapped picture or tool slides up, ready to float.
 final class FloatTabUITests: XCTestCase {
     private let cod = XCUIApplication(bundleIdentifier: "com.josh.cod.store")
 
@@ -20,44 +19,81 @@ final class FloatTabUITests: XCTestCase {
         cod.terminate()
     }
 
-    func testTappingAToolFloatsItAndItsSettingsButtonOpensTheEditor() {
+    func testAToolSlidesUpFloatsAndSwipesAway() {
         launch()
-        let tile = cod.buttons["float-tool-stopwatch"]
+        let tile = cod.buttons["tool-stopwatch"]
         reveal(tile)
-        XCTAssertEqual(tile.label, "Float Stopwatch")
+        XCTAssertEqual(tile.label, "Stopwatch")
         tile.tap()
+        let float = cod.buttons["float-tool"]
+        XCTAssertTrue(float.waitForExistence(timeout: 5))
+        XCTAssertFalse(cod.buttons["window-shape-wide"].exists, "The preview is the only shape picker")
+        capture("Float tab - a tool slid up")
+        float.tap()
         // Simulators can't open the window; Cod's answer shows it was asked to.
-        let answered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            self.cod.staticTexts["Not available here"].exists || self.cod.staticTexts["Floating"].exists
-                || self.cod.buttons["now-floating"].exists
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [answered], timeout: 20), .completed, cod.debugDescription)
-        XCTAssertTrue(cod.navigationBars["Cod"].exists, "Floating doesn't leave the Float tab")
-        capture("Float tab - a tool floated from its tile")
-        let settings = cod.buttons["tool-stopwatch"]
-        reveal(settings)
-        XCTAssertGreaterThanOrEqual(settings.frame.height, 43.9)  // Frames can come back as 43.999…
-        settings.tap()
-        XCTAssertTrue(cod.navigationBars["Stopwatch"].waitForExistence(timeout: 5))
+        let answer = cod.staticTexts["Not available here"]
+        XCTAssertTrue(answer.waitForExistence(timeout: 20), cod.debugDescription)
+        XCTAssertTrue(answer.isHittable, "The answer shows over the tool, not behind it")
+        swipeSheetAway()
+        XCTAssertTrue(float.waitForNonExistence(timeout: 5), "A swipe down closes the tool")
+        // Recents now lists it, which can move the tile down a row.
+        reveal(tile)
     }
 
-    func testEveryToolKeepsATileAndAnEditor() {
+    func testEveryToolOpensFromItsTile() {
         launch()
-        for name in ["countdown", "stopwatch", "event", "pomodoro", "clock", "worldClock", "text", "system", "speedometer"] {
-            let tile = cod.buttons["float-tool-\(name)"]
+        let titles = [
+            "countdown": "Timer", "stopwatch": "Stopwatch", "event": "Countdown To", "pomodoro": "Pomodoro", "clock": "Current Time",
+            "worldClock": "World Clock", "text": "Text", "system": "System Monitor", "safari-video": "Safari Video",
+        ]
+        for name in ["countdown", "stopwatch", "event", "pomodoro", "clock", "worldClock", "text", "system", "safari-video"] {
+            let tile = cod.buttons["tool-\(name)"]
             reveal(tile)
-            XCTAssertTrue(cod.buttons["tool-\(name)"].exists, name)
+            tile.tap()
+            XCTAssertTrue(cod.navigationBars[titles[name] ?? ""].waitForExistence(timeout: 5), name)
+            if name == "safari-video" { capture("Safari Video - its page") }
+            cod.buttons["Close"].tap()
+            XCTAssertTrue(tile.waitForExistence(timeout: 5), name)
         }
-        reveal(cod.buttons["tool-safari-video"])
+        reveal(cod.buttons["tool-speedometer"])  // Opening it asks for location.
         capture("Float tab - tools")
-        cod.buttons["tool-safari-video"].tap()
-        XCTAssertTrue(cod.navigationBars["Web Video"].waitForExistence(timeout: 5))
     }
 
-    func testWithoutProTappingAToolOpensItsEditorInsteadOfAPriceScreen() {
+    func testRecentsStackTheSameCardsAsTheTools() {
+        launch()
+        for name in ["countdown", "worldClock", "system", "clock"] {
+            let tile = cod.buttons["tool-\(name)"]
+            reveal(tile)
+            tile.tap()
+            XCTAssertTrue(cod.buttons["float-tool"].waitForExistence(timeout: 5), name)
+            cod.buttons["float-tool"].tap()
+            XCTAssertTrue(cod.staticTexts["Not available here"].waitForExistence(timeout: 10), name)
+            cod.buttons["Close"].tap()
+            XCTAssertTrue(tile.waitForExistence(timeout: 5), name)
+        }
+        reveal(cod.buttons["recent-clock"].firstMatch)
+        capture("Float tab - recents, more to the right")
+        cod.buttons["recent-clock"].firstMatch.swipeLeft()
+        capture("Float tab - recents, scrolled")
+        cod.tabBars.buttons["Recents"].tap()
+        let rows = ["clock", "system"].map { cod.buttons["recents-tool-\($0)"].firstMatch }
+        XCTAssertTrue(rows[0].waitForExistence(timeout: 5), cod.debugDescription)
+        XCTAssertLessThanOrEqual(rows[0].frame.maxY, rows[1].frame.minY, "Newest first, one under the other")
+        XCTAssertGreaterThan(rows[0].frame.height, 60)
+        let star = cod.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'star-'")).firstMatch
+        XCTAssertGreaterThanOrEqual(star.frame.minX, rows[0].frame.maxX - 1)
+        capture("Recents - stacked cards")
+        cod.terminate()
+        launch(["--large-text-ui-test"])
+        cod.tabBars.buttons["Recents"].tap()
+        XCTAssertTrue(rows[0].waitForExistence(timeout: 5), cod.debugDescription)
+        capture("Recents - largest text")
+    }
+
+    func testWithoutProAToolStillOpensForSettingUp() {
         launch(["--free-tier-ui-test"])
         XCTAssertTrue(cod.buttons["home-pro"].exists)
-        let tile = cod.buttons["float-tool-pomodoro"]
+        let tile = cod.buttons["tool-pomodoro"]
         reveal(tile)
         XCTAssertEqual(tile.value as? String, "Pro")
         tile.tap()
@@ -73,7 +109,7 @@ final class FloatTabUITests: XCTestCase {
         setOwnPhotos(false)
         XCTAssertFalse(own.waitForExistence(timeout: 2), "The person's own pictures leave the screen")
         XCTAssertFalse(cod.buttons["allow-home-photos"].exists, "Switched off means not asked again")
-        for name in ["float-latest-screenshot", "crop-latest-screenshot", "choose-photo", "crop-photo", "choose-file", "open-web-video"] {
+        for name in ["latest-screenshot", "choose-photo", "choose-file", "open-web-video"] {
             XCTAssertTrue(cod.buttons[name].isHittable, name)
         }
         capture("Float tab - example pictures")
@@ -85,68 +121,102 @@ final class FloatTabUITests: XCTestCase {
         }
     }
 
-    func testEachRecentPictureHasItsOwnCropButton() throws {
+    func testARecentPictureOpensWithFloatAndCrop() throws {
         launch()
         guard cod.buttons["home-photo-1"].waitForExistence(timeout: 4) else { throw XCTSkip("Needs Full Photos Access") }
-        let largest = cod.buttons["home-photo-1"].frame
-        XCTAssertGreaterThan(cod.buttons["choose-photo"].frame.minX, largest.maxX)
-        for index in 1...3 {
-            let picture = cod.buttons["home-photo-\(index)"], crop = cod.buttons["crop-home-photo-\(index)"]
-            XCTAssertTrue(picture.isHittable && crop.isHittable, "\(index)")
-            XCTAssertTrue(picture.frame.insetBy(dx: -2, dy: -2).contains(crop.frame), "\(index)")
-            XCTAssertGreaterThan(crop.frame.width, 43.9); XCTAssertGreaterThan(crop.frame.height, 43.9)
-            if index > 1 { XCTAssertLessThan(picture.frame.width, largest.width) }
-        }
-        capture("Float tab - grid")
-        // A filled picture must not reach over its neighbors.
-        let frames = (1...3).map { cod.buttons["home-photo-\($0)"].frame.insetBy(dx: 1, dy: 1) } + [cod.buttons["choose-photo"].frame]
+        // Latest screenshot, newest, then the second newest above See all. A
+        // filled picture must not reach over its neighbors.
+        let frames = ["latest-screenshot", "home-photo-1", "home-photo-2", "choose-photo"].map { cod.buttons[$0].frame.insetBy(dx: 1, dy: 1) }
+        XCTAssertLessThan(frames[0].maxX, frames[1].minX)
+        XCTAssertLessThan(frames[1].maxX, frames[2].minX)
+        XCTAssertEqual(frames[2].midX, frames[3].midX, accuracy: 2)
+        XCTAssertLessThan(frames[2].maxY, frames[3].minY)
+        XCTAssertFalse(cod.buttons["home-photo-3"].exists)
         for (index, frame) in frames.enumerated() {
             XCTAssertFalse(frames.dropFirst(index + 1).contains { $0.intersects(frame) }, "\(frames)")
         }
-        for index in 1...3 {
-            let isVideo = cod.buttons["crop-home-photo-\(index)"].label.hasPrefix("Crop video")
-            cod.buttons["crop-home-photo-\(index)"].tap()
+        capture("Float tab - grid")
+        for index in 1...2 {
+            let picture = cod.buttons["home-photo-\(index)"]
+            let isVideo = picture.label.hasPrefix("Open video")
+            picture.tap()
+            let crop = cod.buttons[isVideo ? "crop-video-region" : "crop-picture"]
+            XCTAssertTrue(crop.waitForExistence(timeout: 20), "\(index)")
+            XCTAssertTrue(cod.buttons[isVideo ? "float-video" : "float-picture"].isHittable)
+            capture("Float tab - \(isVideo ? "video" : "photo") \(index) opened")
+            crop.tap()
             let cancel = cod.buttons["cancel-selection"]
             XCTAssertTrue(cancel.waitForExistence(timeout: 20), "\(index)")
             capture("Float tab - crop \(isVideo ? "video" : "photo") \(index)")
             cancel.tap()
-            if isVideo {
-                // A video's crop screen sits over its own page.
-                XCTAssertTrue(cod.buttons["float-video"].waitForExistence(timeout: 5))
-                cod.buttons["Close"].tap()
-            }
+            // A video's crop screen sits over its own page.
+            if isVideo { cod.buttons["Close"].tap() }
             XCTAssertTrue(cod.buttons["choose-photo"].waitForExistence(timeout: 5))
         }
+        cod.buttons["home-photo-\(try indexOfAPhoto())"].tap()
+        XCTAssertTrue(cod.buttons["float-picture"].waitForExistence(timeout: 20))
+        cod.buttons["float-picture"].tap()
+        XCTAssertTrue(cod.staticTexts["Not available here"].waitForExistence(timeout: 20), cod.debugDescription)
+        XCTAssertTrue(cod.navigationBars["Cod"].exists)
     }
 
-    func testChoosingSeveralPhotosMakesAnImageSet() {
+    func testAVideoAmongPhotosIsAskedAboutInTheMiddleOfTheScreen() throws {
         launch()
+        try choose([true, false])
+        let alert = cod.alerts["Videos float one at a time"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 20), cod.debugDescription)
+        XCTAssertEqual(alert.frame.midX, cod.windows.firstMatch.frame.midX, accuracy: 4)
+        capture("Float tab - a video chosen with a photo")
+        alert.buttons["Cancel"].tap()
+    }
+
+    private func indexOfAPhoto() throws -> Int {
+        try XCTUnwrap((1...2).first { cod.buttons["home-photo-\($0)"].label.hasPrefix("Open photo") })
+    }
+
+    /// Picks from the library: true for a video, false for a photo.
+    private func choose(_ videos: [Bool]) throws {
         cod.buttons["choose-photo"].tap()
         let chooser = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow.photospicker")
-        let photos = NSPredicate(format: "label BEGINSWITH 'Photo,'")
+        let photos = NSPredicate(format: "label BEGINSWITH 'Photo,'"), movies = NSPredicate(format: "label BEGINSWITH 'Video,'")
         let places = [cod, chooser]
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            places.contains { $0.images.matching(photos).count > 1 }
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 25), .completed, chooser.debugDescription)
-        guard let place = places.first(where: { $0.images.matching(photos).count > 1 }) else { return }
-        for index in 0..<2 {
-            place.images.matching(photos).element(boundBy: index).coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)).tap()
+        func place() -> XCUIApplication? {
+            places.first { $0.images.matching(photos).count > 1 && (!videos.contains(true) || $0.images.matching(movies).count > 0) }
         }
-        capture("Float tab - choosing two photos")
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in place() != nil }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 25), .completed, chooser.debugDescription)
+        let shown = try XCTUnwrap(place())
+        var used = [true: 0, false: 0]
+        for isVideo in videos {
+            shown.images.matching(isVideo ? movies : photos).element(boundBy: used[isVideo] ?? 0)
+                .coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)).tap()
+            used[isVideo, default: 0] += 1
+        }
         let add = places.map { $0.buttons["Add"].firstMatch }.first { $0.exists }
         XCTAssertNotNil(add, chooser.debugDescription)
         add?.tap()
         // Apple's picker can ignore the first tap on a new simulator.
         if let add, !add.waitForNonExistence(timeout: 5) { add.tap() }
+    }
+
+    func testChoosingSeveralPhotosMakesAnImageSetThatFitsThem() throws {
+        launch()
+        try choose([false, false])
         XCTAssertTrue(cod.navigationBars["Image Set"].waitForExistence(timeout: 20), cod.debugDescription)
-        XCTAssertTrue(cod.sliders["slide-interval"].exists || cod.switches["slides-start-paused"].exists)
-        capture("Float tab - image set from two photos")
+        let shape = cod.descendants(matching: .any).matching(identifier: "window-shape-caption").firstMatch
+        XCTAssertEqual(shape.value as? String, "Whole picture, Fit")
+        XCTAssertFalse(cod.buttons["window-shape-wide"].exists, "The preview is the only shape picker")
+        capture("Float tab - image set, whole pictures")
+        let preview = cod.images["Tool preview"]
+        preview.swipeLeft()
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in shape.value as? String != "Whole picture, Fit" }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+        capture("Float tab - image set, cropped to another shape")
     }
 
     func testLargestTextKeepsEveryActionReachable() {
         launch(["--launch-ui-test", "--large-text-ui-test"])
-        for name in ["float-latest-screenshot", "choose-photo", "choose-file", "float-tool-countdown", "tool-countdown"] {
+        for name in ["choose-photo", "latest-screenshot", "choose-file", "tool-countdown"] {
             reveal(cod.buttons[name])
         }
         capture("Float tab - largest text")
@@ -160,6 +230,12 @@ final class FloatTabUITests: XCTestCase {
         // A newly added screenshot is offered once on launch.
         let offer = cod.buttons["cancel-selection"]
         if offer.waitForExistence(timeout: 2) { offer.tap() }
+    }
+
+    private func swipeSheetAway() {
+        let bar = cod.navigationBars["Stopwatch"]
+        bar.coordinate(withNormalizedOffset: .init(dx: 0.3, dy: 0.4))
+            .press(forDuration: 0.05, thenDragTo: cod.windows.firstMatch.coordinate(withNormalizedOffset: .init(dx: 0.3, dy: 0.95)))
     }
 
     private func setOwnPhotos(_ on: Bool) {

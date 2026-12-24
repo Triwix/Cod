@@ -19,7 +19,7 @@ enum FloatingToolRenderer {
     private let container: NSTextContainer
     init(_ configuration: FloatingToolConfiguration) {
       margin = configuration.sideMargin
-      let canvas = configuration.windowShape.size
+      let canvas = configuration.canvasSize
       self.canvas = canvas
       let wordCount = configuration.text.split(whereSeparator: \.isWhitespace).count
       let pace = configuration.safeTargetReadingDuration.map { Double(max(1, wordCount)) * 60 / $0 } ?? configuration.wordsPerMinute
@@ -84,7 +84,7 @@ enum FloatingToolRenderer {
     format.scale = 1
     format.opaque = true
     let snapshot = configuration.snapshot(elapsed: elapsed, date: date, metrics: metrics)
-    let size = configuration.windowShape.size
+    let size = configuration.canvasSize
     // Fonts and fixed spacing scale with the shorter side, relative to the
     // original 960 × 540 design; narrow shapes also shrink text to fit.
     let unit = min(size.width / 960, size.height / 540, 1) * 0.5 + min(size.width, size.height) / 540 * 0.5
@@ -351,7 +351,10 @@ enum FloatingToolRenderer {
     let index = Slideshow.index(elapsed: elapsed, interval: configuration.slideInterval, count: names.count)
     if let image = Slideshow.image(named: names[index]) {
       let pixels = image.pixelSize
-      let scale = min(size.width / max(1, pixels.width), size.height / max(1, pixels.height))
+      let across = size.width / max(1, pixels.width), down = size.height / max(1, pixels.height)
+      // A shape chosen for a set of photos is filled, which crops them.
+      let fills = configuration.slideRatio != nil && configuration.windowShape != .original
+      let scale = fills ? max(across, down) : min(across, down)
       let fitted = CGSize(width: pixels.width * scale, height: pixels.height * scale)
       image.draw(in: CGRect(
         x: (size.width - fitted.width) / 2, y: (size.height - fitted.height) / 2,

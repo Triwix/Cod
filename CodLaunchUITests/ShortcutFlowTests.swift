@@ -67,7 +67,7 @@ final class ShortcutFlowTests: XCTestCase {
         cod.launchArguments = fromHome ? ["--show-float-setup"] : ["--launch-ui-test"]
         cod.launch()
         if !fromHome {
-            cod.tabBars.buttons["Settings"].tap()
+            cod.tabBars.buttons["Shortcuts"].tap()
             let guide = cod.buttons["Set up fast floating"]
             XCTAssertTrue(guide.waitForExistence(timeout: 5))
             guide.tap()

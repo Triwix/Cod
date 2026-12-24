@@ -22,7 +22,7 @@ final class Release18UITests: XCTestCase {
     XCTAssertTrue(cod.buttons["choose-photo"].exists, "Setup must not block normal floating")
     open.tap()
     XCTAssertTrue(cod.buttons["skip-introduction"].waitForExistence(timeout: 5))
-    XCTAssertTrue(cod.staticTexts["All of it, or just a part"].exists)
+    XCTAssertTrue(cod.staticTexts["Keep anything in view"].exists)
     capture("Optional first-run introduction")
     cod.buttons["skip-introduction"].tap()
     XCTAssertFalse(open.exists)
@@ -31,10 +31,9 @@ final class Release18UITests: XCTestCase {
     cod.launch()
     XCTAssertTrue(cod.buttons["choose-photo"].waitForExistence(timeout: 8))
     XCTAssertFalse(open.exists, "Skipping must persist without requiring Shortcut installation")
-    let settings = cod.tabBars.buttons["Settings"]
-    if settings.exists { settings.tap() } else { cod.buttons["Settings"].firstMatch.tap() }
+    cod.tabBars.buttons["Shortcuts"].tap()
     let replay = cod.buttons["reopen-introduction"]
-    XCTAssertTrue(replay.waitForExistence(timeout: 5))
+    reveal(replay)
     replay.tap()
     XCTAssertTrue(cod.buttons["skip-introduction"].waitForExistence(timeout: 5))
     XCTAssertEqual(cod.alerts.count, 0)
@@ -46,10 +45,10 @@ final class Release18UITests: XCTestCase {
     let open = cod.buttons["open-introduction"]
     reveal(open)
     open.tap()
-    let installer = cod.buttons["intro-install-shortcut"]
-    reveal(installer)
-    XCTAssertTrue(installer.isHittable)
-    capture("Introduction - largest text and optional installer")
+    let setup = cod.buttons["intro-setup"]
+    reveal(setup)
+    XCTAssertTrue(setup.isHittable)
+    capture("Introduction - largest text and optional setup")
     let finish = cod.buttons["finish-introduction"]
     reveal(finish)
     XCTAssertTrue(finish.isHittable)
@@ -59,18 +58,31 @@ final class Release18UITests: XCTestCase {
   }
 
   func testIntroductionOpensOnceOnTheFirstPlainLaunch() {
-    cod.launchArguments = ["--first-launch"]
+    cod.launchArguments = ["--first-launch", "--free-tier-ui-test"]
     cod.launch()
     let next = cod.buttons["continue-introduction"]
     XCTAssertTrue(next.waitForExistence(timeout: 8), "The first launch shows the introduction by itself")
     let photos = cod.buttons["choose-photo"]
     XCTAssertFalse(photos.exists && photos.isHittable, "It covers the tabs")
-    for (index, title) in ["All of it, or just a part", "Float it over any app", "Tap the back to snip", "Start it from anywhere"].enumerated() {
+    let titles = [
+      "Keep anything in view", "Tap it, then float it", "Float almost anything", "Start it from anywhere", "Unlock everything with Pro",
+    ]
+    for (index, title) in titles.enumerated() {
       XCTAssertTrue(cod.staticTexts[title].waitForExistence(timeout: 5), title)
       _ = cod.staticTexts["none"].waitForExistence(timeout: 1.5)
       capture("Introduction \(index + 1)")
-      if index < 3 { next.tap() }
+      if index == 0 {
+        // The first page flips through four screens by itself.
+        for scene in 2...4 { _ = cod.staticTexts["none"].waitForExistence(timeout: 2); capture("Introduction 1 scene \(scene)") }
+      }
+      if index < titles.count - 2 { next.tap() }
+      if index == 3 { break }
     }
+    cod.buttons["intro-setup"].tap()
+    XCTAssertTrue(cod.navigationBars["Floating Guide"].waitForExistence(timeout: 5))
+    XCTAssertTrue(cod.buttons["install-share-shortcut"].waitForExistence(timeout: 5))
+    cod.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(cod.buttons["intro-shortcut-ideas"].waitForExistence(timeout: 5))
     cod.buttons["intro-shortcut-ideas"].tap()
     XCTAssertTrue(cod.navigationBars["Shortcut Ideas"].waitForExistence(timeout: 5))
     capture("Shortcut ideas 1")
@@ -79,7 +91,16 @@ final class Release18UITests: XCTestCase {
     cod.swipeUp()
     capture("Shortcut ideas 3")
     cod.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(next.waitForExistence(timeout: 5))
+    next.tap()
+    XCTAssertTrue(cod.staticTexts[titles[4]].waitForExistence(timeout: 5))
     let finish = cod.buttons["finish-introduction"]
+    XCTAssertTrue(finish.isHittable, "Leaving without Pro stays one tap")
+    capture("Introduction 5")
+    cod.buttons["intro-pro"].tap()
+    XCTAssertTrue(cod.buttons["pro-close"].waitForExistence(timeout: 5))
+    capture("Introduction Pro screen")
+    cod.buttons["pro-close"].tap()
     XCTAssertTrue(finish.waitForExistence(timeout: 5))
     finish.tap()
     XCTAssertTrue(cod.buttons["choose-photo"].waitForExistence(timeout: 5))
@@ -89,6 +110,30 @@ final class Release18UITests: XCTestCase {
     cod.launch()
     XCTAssertTrue(cod.buttons["choose-photo"].waitForExistence(timeout: 8))
     XCTAssertFalse(next.waitForExistence(timeout: 2), "It never opens by itself again")
+    cod.buttons["open-guide"].tap()
+    XCTAssertTrue(cod.staticTexts[titles[0]].waitForExistence(timeout: 5), "The question mark plays it again")
+    XCTAssertEqual(cod.buttons["skip-introduction"].label, "Close")
+    cod.buttons["skip-introduction"].tap()
+    XCTAssertTrue(next.waitForNonExistence(timeout: 5))
+  }
+
+  /// Run it on a calm Mac: a busy simulator can drop a tap on any button.
+  func testContinueAlwaysMovesOnePage() {
+    cod.launchArguments = ["--first-launch", "--free-tier-ui-test"]
+    cod.launch()
+    let next = cod.buttons["continue-introduction"]
+    XCTAssertTrue(next.waitForExistence(timeout: 8))
+    func expectPage(_ number: Int, _ step: String) {
+      XCTAssertTrue(cod.descendants(matching: .any)["Page \(number) of 5"].waitForExistence(timeout: 4), step)
+    }
+    for round in 1...4 {
+      for page in 2...5 { next.tap(); expectPage(page, "round \(round), Continue to \(page)") }
+      for page in (1...4).reversed() {
+        cod.coordinate(withNormalizedOffset: .init(dx: 0.2, dy: 0.4))
+          .press(forDuration: 0.05, thenDragTo: cod.coordinate(withNormalizedOffset: .init(dx: 0.9, dy: 0.4)))
+        expectPage(page, "round \(round), back to \(page)")
+      }
+    }
   }
 
   func testAFileOpenedOnTheFirstLaunchComesBeforeTheIntroduction() {
@@ -128,8 +173,11 @@ final class Release18UITests: XCTestCase {
     cod.launchArguments = ["--launch-ui-test"]
     cod.launch()
     // Needs a photo and access to it; `simctl addmedia` and `simctl privacy` set both.
-    let crop = cod.buttons["crop-home-photo-1"]
-    guard crop.waitForExistence(timeout: 4) else { throw XCTSkip("No photos on this simulator.") }
+    let picture = cod.buttons["home-photo-1"]
+    guard picture.waitForExistence(timeout: 4) else { throw XCTSkip("No photos on this simulator.") }
+    picture.tap()
+    let crop = cod.buttons.matching(NSPredicate(format: "identifier IN {'crop-picture', 'crop-video-region'}")).firstMatch
+    XCTAssertTrue(crop.waitForExistence(timeout: 15))
     crop.tap()
     XCTAssertTrue(cod.buttons["cancel-selection"].waitForExistence(timeout: 8))
     capture("Crop bar")
@@ -141,13 +189,17 @@ final class Release18UITests: XCTestCase {
       cod.launchArguments = ["--launch-ui-test", look]
       cod.launch()
       XCTAssertTrue(cod.buttons["choose-photo"].waitForExistence(timeout: 8))
-      cod.buttons["Floating guide & setup"].tap()
+      cod.buttons["open-guide"].tap()
+      XCTAssertTrue(cod.buttons["skip-introduction"].waitForExistence(timeout: 5))
       capture("Guide \(look)")
-      cod.navigationBars.buttons.firstMatch.tap()
+      cod.buttons["skip-introduction"].tap()
+      XCTAssertTrue(cod.buttons["skip-introduction"].waitForNonExistence(timeout: 5))
       cod.tabBars.buttons["Recents"].tap()
       capture("Recents \(look)")
       cod.tabBars.buttons["Settings"].tap()
       capture("Settings \(look)")
+      cod.tabBars.buttons["Shortcuts"].tap()
+      capture("Shortcuts \(look)")
       cod.tabBars.buttons["Float"].tap()
       let timer = cod.buttons["tool-countdown"]
       reveal(timer)

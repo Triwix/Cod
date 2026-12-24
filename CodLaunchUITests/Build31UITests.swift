@@ -23,25 +23,31 @@ final class Build31UITests: XCTestCase {
         let preview = cod.images["Tool preview"]
         XCTAssertTrue(preview.waitForExistence(timeout: 5))
         XCTAssertGreaterThan(preview.frame.width, preview.frame.height, "Timers start wide")
-        let portrait = cod.buttons["window-shape-portrait"]
-        reveal(portrait)
-        portrait.tap()
-        XCTAssertTrue(portrait.isSelected)
-        reveal(preview, towardTop: true)
+        let shape = cod.descendants(matching: .any).matching(identifier: "window-shape-caption").firstMatch
+        /// Tapping a neighbor in the preview chooses it, like swiping to it.
+        func step(_ x: CGFloat, to title: String) {
+            let carousel = cod.scrollViews["window-shape-carousel"]
+            for _ in 0..<6 where !(shape.value as? String ?? "").hasPrefix(title) {
+                carousel.coordinate(withNormalizedOffset: .init(dx: x, dy: 0.5)).tap()
+                _ = cod.staticTexts["none"].waitForExistence(timeout: 0.8)
+            }
+            XCTAssertTrue((shape.value as? String ?? "").hasPrefix(title), "\(String(describing: shape.value))")
+        }
+        step(0.93, to: "Portrait")
         XCTAssertGreaterThan(preview.frame.height, preview.frame.width, "Portrait renders a tall frame")
         capture("31 - Timer - portrait window shape")
-        let square = cod.buttons["window-shape-square"]
-        reveal(square); square.tap()
-        reveal(preview, towardTop: true)
+        step(0.07, to: "Square")
         XCTAssertEqual(preview.frame.width, preview.frame.height, accuracy: 2)
-        cod.buttons["window-shape-wide"].tap()
+        step(0.07, to: "Wide")
     }
 
     func testSystemMonitorReadingsAreSwitches() {
         openTool("system")
         let all = ["battery", "temperature", "download", "upload", "connection", "storage", "memory", "cpu", "lowPower"]
         for metric in all {
-            XCTAssertTrue(cod.switches["metric-\(metric)"].exists, "Missing \(metric) switch")
+            let reading = cod.switches["metric-\(metric)"]
+            reveal(reading)  // The list makes its lower rows only on the way down.
+            XCTAssertTrue(reading.exists, "Missing \(metric) switch")
         }
         XCTAssertFalse(cod.switches["system-speed"].exists, "Speed moved to its own tool")
         // Needing at least one reading is covered by NewToolsTests.

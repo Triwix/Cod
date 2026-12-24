@@ -27,8 +27,11 @@ final class HomePhotos: NSObject, ObservableObject {
     /// True while the person's own items are shown instead of examples.
     @Published private(set) var isShowingOwn = false
     @Published private(set) var screenshot: HomePhoto?
-    /// The three newest photos and videos, newest first.
+    /// The two newest photos and videos, newest first.
     @Published private(set) var recent: [HomePhoto] = []
+    /// Tiny pictures of what comes after those, for the See all button.
+    @Published private(set) var roll: [UIImage] = []
+    private var rollIDs: [String] = []
 
     /// Limited access would show an old screenshot as the latest one.
     var hasFullAccess: Bool { status == .authorized }
@@ -36,6 +39,7 @@ final class HomePhotos: NSObject, ObservableObject {
     private struct Assets {
         var screenshot: PHAsset?
         var recent: [PHAsset]
+        var roll: [PHAsset]
     }
 
     private var generation = UUID()
@@ -72,6 +76,8 @@ final class HomePhotos: NSObject, ObservableObject {
         if isShowingOwn { isShowingOwn = false }
         if screenshot != nil { screenshot = nil }
         if !recent.isEmpty { recent = [] }
+        if !roll.isEmpty { roll = [] }
+        rollIDs = []
     }
 
     private func cancelRequests() {
@@ -88,18 +94,26 @@ final class HomePhotos: NSObject, ObservableObject {
         // ordinary PNG pictures. Results load as they are read.
         options.fetchLimit = 300
         let result = PHAsset.fetchAssets(with: options)
-        // The latest screenshot has its own row.
-        let recent = newest(count: result.count) { index in
+        // The latest screenshot has its own place.
+        let recent = newest(2, of: result.count) { index in
             let asset = result.object(at: index)
             return asset.mediaSubtypes.contains(.photoScreenshot) ? nil : asset
         }
-        return Assets(screenshot: PhotoLibraryService.latestScreenshotAsset(), recent: recent)
+        let screenshot = PhotoLibraryService.latestScreenshotAsset()
+        // See all looks like the library, so it has the other screenshots too.
+        // A few extra, for items whose picture isn't on this iPhone.
+        let shown = Set((recent + [screenshot].compactMap { $0 }).map(\.localIdentifier))
+        let roll = newest(RollMosaic.most + 3, of: result.count) { index in
+            let asset = result.object(at: index)
+            return shown.contains(asset.localIdentifier) ? nil : asset
+        }
+        return Assets(screenshot: screenshot, recent: recent, roll: roll)
     }
 
-    /// The first three usable items, reading no more than it needs.
-    nonisolated static func newest<Item>(count: Int, item: (Int) -> Item?) -> [Item] {
+    /// The first usable items, reading no more than it needs.
+    nonisolated static func newest<Item>(_ limit: Int, of count: Int, item: (Int) -> Item?) -> [Item] {
         var found: [Item] = []
-        for index in 0..<count where found.count < 3 {
+        for index in 0..<count where found.count < limit {
             if let next = item(index) { found.append(next) }
         }
         return found
@@ -117,6 +131,41 @@ final class HomePhotos: NSObject, ObservableObject {
         isShowingOwn = true
         if let asset = assets.screenshot { load(asset, side: 400, for: request) }
         for (index, asset) in assets.recent.enumerated() { load(asset, side: index == 0 ? 700 : 400, for: request) }
+        showRoll(assets.roll, for: request)
+    }
+
+    /// Reads the tiny pictures away from the main thread and shows them at once.
+    private func showRoll(_ assets: [PHAsset], for request: UUID) {
+        let ids = assets.map(\.localIdentifier)
+        guard ids != rollIDs || roll.isEmpty else { return }
+        Task {
+            let pictures = await Task.detached(priority: .utility) { Self.thumbnails(of: assets) }.value
+            guard request == generation else { return }
+            rollIDs = ids
+            roll = pictures
+        }
+    }
+
+    nonisolated private static func thumbnails(of assets: [PHAsset]) -> [UIImage] {
+        var found: [UIImage] = []
+        for asset in assets where found.count < RollMosaic.most {
+            // The ready-made thumbnail is quickest, but not every item has one.
+            if let image = thumbnail(of: asset, .fastFormat) ?? thumbnail(of: asset, .highQualityFormat) { found.append(image) }
+        }
+        return found
+    }
+
+    nonisolated private static func thumbnail(of asset: PHAsset, _ mode: PHImageRequestOptionsDeliveryMode) -> UIImage? {
+        let options = PHImageRequestOptions()
+        options.isSynchronous = true
+        options.isNetworkAccessAllowed = false
+        options.deliveryMode = mode
+        options.resizeMode = .fast
+        var found: UIImage?
+        PHImageManager.default().requestImage(
+            for: asset, targetSize: CGSize(width: 120, height: 120), contentMode: .aspectFill, options: options
+        ) { image, _ in found = image }
+        return found
     }
 
     private func load(_ asset: PHAsset, side: CGFloat, for request: UUID) {

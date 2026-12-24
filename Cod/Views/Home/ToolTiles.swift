@@ -10,26 +10,21 @@ struct ToolGrid<Tiles: View>: View {
     LazyVGrid(
       columns: Array(
         repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: textSize.isAccessibilitySize ? 1 : columns),
-      spacing: 8
+      spacing: 16
     ) { tiles() }
   }
 }
 
-/// A small window showing what would float. Tapping it floats; the button
-/// under it opens the settings.
+/// A small window showing what would float. Tapping it opens the tool, ready
+/// to float.
 struct ToolTile<Preview: View>: View {
   let title: String
-  /// `float-tool-<name>` floats and `tool-<name>` opens the editor.
+  /// The button's identifier is `tool-<name>`.
   let name: String
   /// Shows a Pro badge until Pro is unlocked. Opening the tool stays free.
   var isPro = false
   var isFloating = false
-  var isEnabled = true
-  /// False when tapping opens a screen instead of floating.
-  var floats = true
   let onTap: () -> Void
-  /// Left out when tapping is the only action.
-  var onSettings: (() -> Void)?
   @ViewBuilder var preview: () -> Preview
   @EnvironmentObject private var pro: ProStore
   @Environment(\.dynamicTypeSize) private var textSize
@@ -38,9 +33,9 @@ struct ToolTile<Preview: View>: View {
 
   var body: some View {
     let layout = textSize.isAccessibilitySize
-      ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
-    layout {
-      Button(action: onTap) {
+      ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 6))
+    Button(action: onTap) {
+      layout {
         Color.codCard
           .aspectRatio(16 / 9, contentMode: .fit)
           .overlay { preview() }
@@ -51,16 +46,18 @@ struct ToolTile<Preview: View>: View {
             }
           }
           .overlay(alignment: .topTrailing) { badge }
+          .frame(maxWidth: textSize.isAccessibilitySize ? 130 : .infinity)
+        Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.primary)
+          .multilineTextAlignment(textSize.isAccessibilitySize ? .leading : .center).lineLimit(2).minimumScaleFactor(textSize.isAccessibilitySize ? 0.5 : 0.75)
+          .frame(maxWidth: .infinity, alignment: textSize.isAccessibilitySize ? .leading : .center)
       }
-      .buttonStyle(PicturePressStyle())
-      .disabled(!isEnabled)
-      .frame(maxWidth: textSize.isAccessibilitySize ? 130 : .infinity)
-      .accessibilityLabel(isFloating ? "\(title), floating" : floats ? "Float \(title)" : title)
-      .accessibilityHint(isFloating ? "Opens its controls" : "")
-      .accessibilityValue(showsBadge ? "Pro" : "")
-      .accessibilityIdentifier(onSettings == nil ? "tool-\(name)" : "float-tool-\(name)")
-      caption
+      .contentShape(Rectangle())
     }
+    .buttonStyle(PicturePressStyle())
+    .accessibilityLabel(isFloating ? "\(title), floating" : title)
+    .accessibilityHint(isFloating ? "Opens its controls" : "")
+    .accessibilityValue(showsBadge ? "Pro" : "")
+    .accessibilityIdentifier("tool-\(name)")
   }
 
   @ViewBuilder private var badge: some View {
@@ -73,39 +70,6 @@ struct ToolTile<Preview: View>: View {
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .accessibilityHidden(true)
     }
-  }
-
-  @ViewBuilder private var caption: some View {
-    if let onSettings {
-      Button(action: onSettings) {
-        HStack(spacing: 2) {
-          titleText
-          Spacer(minLength: 0)
-          Image(systemName: "slider.horizontal.3")
-            .font(.caption.weight(.medium)).foregroundStyle(.secondary)
-            .frame(width: 24, height: 24)
-            .background(Color(.tertiarySystemFill), in: Circle())
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        }
-        .frame(maxWidth: .infinity, minHeight: 44)
-        .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .accessibilityLabel("\(title) settings")
-      .accessibilityValue(showsBadge ? "Pro" : "")
-      .accessibilityIdentifier("tool-\(name)")
-    } else {
-      Button(action: onTap) {
-        titleText.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .accessibilityHidden(true)
-    }
-  }
-
-  private var titleText: some View {
-    Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.primary)
-      .multilineTextAlignment(.leading).lineLimit(2).minimumScaleFactor(textSize.isAccessibilitySize ? 0.5 : 0.75)
   }
 }
 

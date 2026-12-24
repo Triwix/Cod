@@ -26,8 +26,13 @@ final class CaptureCoordinator: ObservableObject {
             case annotate(UIImage)
             case tool(FloatingToolSession)
             case pdf(PDFReference)
-            /// `crop` opens the video with its crop screen already up.
-            case video(VideoReference, autoFloat: Bool = false, crop: Bool = false)
+            case video(VideoReference, autoFloat: Bool = false)
+            /// A picture, before it floats whole or is cropped.
+            case picture(UIImage, origin: Snap.Origin)
+            /// A tool opened from its tile on the Float tab.
+            case newTool(FloatingToolKind)
+            case newText
+            case safariGuide
             case readable(UIImage)
             case saved(SavedReference)
             /// A tool editor opened with prepared settings, such as a new image set.
@@ -39,6 +44,16 @@ final class CaptureCoordinator: ObservableObject {
             case text(String, teleprompter: Bool = false, note: String? = nil)
             /// Controls for what's floating and any timers still running.
             case nowFloating
+
+            /// Setting up is over once the window is open, so the Float tab
+            /// comes back with its bar. Videos stay: their speed and sound
+            /// change while they float.
+            var closesOnceFloating: Bool {
+                switch self {
+                case .newTool, .newText, .editor: return true
+                default: return false
+                }
+            }
         }
 
         let id = UUID()
@@ -509,6 +524,27 @@ final class CaptureCoordinator: ObservableObject {
         restoreFloatingSelection(image, requires: floatingRequirement)
     }
 
+    /// Opens the newest screenshot, to float it whole or crop it.
+    func openLatestScreenshot() async {
+        prioritizeExplicitInput()
+        let request = explicitInputID
+        do {
+            guard await waitForScreenshotSettle() else { return }
+            let hit = try await PhotoLibraryService.latestScreenshot()
+            guard request == explicitInputID else { return }
+            settings.lastSeenScreenshotID = hit.localIdentifier
+            openPicture(hit.image, origin: .screenshot)
+        } catch {
+            guard request == explicitInputID else { return }
+            toast = .failure("Couldn't load screenshot", error.localizedDescription)
+        }
+    }
+
+    func openPicture(_ image: UIImage, origin: Snap.Origin) {
+        floatOnlyLaunch = false
+        route = .init(kind: .picture(image, origin: origin))
+    }
+
     /// Pulls the newest item from the Screenshots album onto the crop surface.
     func captureLatestScreenshot(force: Bool = true) async {
         // An automatic check gives way to anything asked for meanwhile.
@@ -885,7 +921,10 @@ final class CaptureCoordinator: ObservableObject {
     func openImageSet(_ slides: Slideshow.Staged) {
         do {
             var config = FloatingToolConfiguration(kind: .slideshow)
+            config.slideRatio = Slideshow.bestRatio(slides.ratios)
             config.slideNames = try slides.publish()
+            // Starts with whole pictures; another shape crops them.
+            if config.slideRatio != nil { config.windowShape = .original }
             prioritizeExplicitInput()
             floatOnlyLaunch = false
             route = .init(kind: .editor(config))
@@ -929,6 +968,7 @@ final class CaptureCoordinator: ObservableObject {
             finishQuickRequest(success: true)
             finishFloatAttempt()
             if shouldDismiss { dismissSelection() }
+            if route?.kind.closesOnceFloating == true { route = nil }
             let content = pip.videoReference != nil ? "video" : pip.toolSession == nil ? "image" : "tool"
             toast = .info("Floating", "Switch apps when you're ready. The \(content) stays in Picture in Picture.")
 

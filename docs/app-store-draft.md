@@ -139,7 +139,7 @@ show content in the Simulator.
 **Free features:**
 1. Float tab → See all, beside the pictures → pick a photo → Add. With Photos access, you can also tap one of the pictures shown there. Keep Cod open until the floating window appears, then switch apps yourself.
 2. Crop: take a screenshot, open Cod and choose Crop, draw a box, then double-tap it to float. The action bar also has Copy Text, Translate and Scan Code.
-3. Shortcuts: Float → Guide & setup (top right) offers three ready-made Shortcuts. "Float with Cod" appears in Photos' share sheet under the app icons. "Screenshot and Crop with Cod" can be assigned to Back Tap in Settings → Accessibility → Touch.
+3. Shortcuts: Shortcuts → Set up fast floating offers three ready-made Shortcuts. "Float with Cod" appears in Photos' share sheet under the app icons. "Screenshot and Crop with Cod" can be assigned to Back Tap in Settings → Accessibility → Touch.
 
 **Cod Pro:**
 - Tap a tool with a Pro badge (for example Float → Pomodoro), then its Float button, to open the Pro screen.
@@ -173,7 +173,7 @@ show content in the Simulator.
 **Optional system features:**
 - Timer alarms use AlarmKit (iOS 26 or later). They're off by default and ask for permission when turned on.
 - Screenshot controls need iOS 18 or later and Photos access.
-- The Float tab shows the user's latest screenshot and newest photos and videos only with Full Photos Access. Otherwise, or with Settings → Float tab → Show my photos off, it shows example pictures drawn for Cod, and every button still works.
+- The Float tab shows the user's latest screenshot and newest photos and videos only with Full Photos Access. Otherwise, or with Settings → Floating → Show my photos off, it shows example pictures drawn for Cod, and every button still works.
 
 Apple decides whether these uses meet App Review requirements. This note
 describes the implementation; it isn't a claim of approval.

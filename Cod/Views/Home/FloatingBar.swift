@@ -2,7 +2,12 @@ import SwiftUI
 
 extension View {
   /// Keeps what's floating within reach above the tabs, on every tab.
-  func floatingBar() -> some View { safeAreaInset(edge: .bottom, spacing: 0) { FloatingBar() } }
+  /// Also keeps a list's last line clear of the tab bar, which is solid with
+  /// Reduce Transparency on.
+  func floatingBar() -> some View {
+    contentMargins(.bottom, 32, for: .scrollContent)
+      .safeAreaInset(edge: .bottom, spacing: 0) { FloatingBar() }
+  }
 }
 
 /// What's floating now, or the timers still running after their window closed.

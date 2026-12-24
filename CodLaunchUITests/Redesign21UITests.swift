@@ -16,7 +16,7 @@ final class Redesign21UITests: XCTestCase {
 
     func testHomeTargetsLibraryGroupingAndOptionalSharingExplanation() {
         launch()
-        for identifier in ["choose-photo", "crop-photo", "float-latest-screenshot", "crop-latest-screenshot"] {
+        for identifier in ["choose-photo", "latest-screenshot", "choose-file"] {
             let button = cod.buttons[identifier]
             reveal(button)
             XCTAssertGreaterThanOrEqual(button.frame.height, 44)
@@ -29,12 +29,12 @@ final class Redesign21UITests: XCTestCase {
         reveal(cod.buttons["saved-references"])
         capture("21 - Recents - starred, recent and saved references")
 
-        selectTab("Settings")
+        selectTab("Shortcuts")
         let explanation = cod.buttons["share-route-explanation"]
         reveal(explanation)
         let details = cod.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "The Cod app icon runs a Share extension.")).firstMatch
         XCTAssertFalse(details.exists, "Long guidance is optional, not competing with the switches")
-        capture("21 - Settings - concise guidance")
+        capture("21 - Shortcuts - concise guidance")
         explanation.tap()
         XCTAssertTrue(details.waitForExistence(timeout: 5))
     }

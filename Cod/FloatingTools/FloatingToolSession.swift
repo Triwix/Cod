@@ -147,6 +147,10 @@ struct FloatingToolConfiguration: Codable, Equatable {
   // Added in build 36: an auto-scroll document's rendered pages, stored with
   // the image sets so Recents can float it again.
   var storedDocumentPages: [String]?
+  // Added in build 39: a set of photos shows whole pictures at their own
+  // proportions, or fills another shape by cropping them. PDF pages and sets
+  // saved earlier have no proportions stored and are never cropped.
+  var storedSlideRatio: Double?
 
   /// Page-like content (PDF pages, image sets) can open paused, so the
   /// floating window's skip buttons turn one page at a time.
@@ -163,6 +167,19 @@ struct FloatingToolConfiguration: Codable, Equatable {
   var windowShape: FloatWindowShape {
     get { storedWindowShape ?? .wide }
     set { storedWindowShape = newValue }
+  }
+  /// The width over height that shows this set's pictures whole.
+  var slideRatio: Double? {
+    get { storedSlideRatio.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } }
+    set { storedSlideRatio = newValue }
+  }
+  var windowShapes: [FloatWindowShape] {
+    kind == .slideshow && slideRatio != nil ? [.original] + FloatWindowShape.allCases : FloatWindowShape.allCases
+  }
+  /// The size frames are drawn at.
+  var canvasSize: CGSize {
+    guard windowShape == .original, let slideRatio else { return windowShape.size }
+    return Slideshow.canvas(ratio: slideRatio)
   }
   /// Always in `SystemMetric.allCases` order, so toggling doesn't reshuffle rows.
   var systemMetrics: [SystemMetric] {

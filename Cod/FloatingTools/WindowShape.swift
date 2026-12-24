@@ -5,6 +5,11 @@ import CoreGraphics
 /// rendering frames at that ratio. People still resize and move the window.
 enum FloatWindowShape: String, CaseIterable, Identifiable, Codable {
   case wide, standard, square, tall, portrait
+  /// An image set's own proportions, so whole pictures fit the window.
+  case original
+
+  /// The shapes every tool offers. Only image sets have `original`.
+  static let allCases: [FloatWindowShape] = [.wide, .standard, .square, .tall, .portrait]
 
   var id: String { rawValue }
 
@@ -15,6 +20,7 @@ enum FloatWindowShape: String, CaseIterable, Identifiable, Codable {
     case .square: return "Square"
     case .tall: return "Tall"
     case .portrait: return "Portrait"
+    case .original: return "Whole picture"
     }
   }
 
@@ -25,6 +31,7 @@ enum FloatWindowShape: String, CaseIterable, Identifiable, Codable {
     case .square: return "1:1"
     case .tall: return "3:4"
     case .portrait: return "9:16"
+    case .original: return "Fit"
     }
   }
 
@@ -44,6 +51,8 @@ enum FloatWindowShape: String, CaseIterable, Identifiable, Codable {
     case .square: return CGSize(width: 680, height: 680)
     case .tall: return CGSize(width: 600, height: 800)
     case .portrait: return CGSize(width: 540, height: 960)
+    // `FloatingToolConfiguration.canvasSize` knows the pictures.
+    case .original: return CGSize(width: 800, height: 600)
     }
   }
 }

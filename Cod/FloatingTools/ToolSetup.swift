@@ -1,6 +1,6 @@
 import Foundation
 
-/// How each tool was last set up, so its Float tab tile can show and float
+/// How each tool was last set up, so its Float tab tile can show
 /// exactly that, and its editor opens the same way.
 @MainActor
 enum ToolSetup {
@@ -37,22 +37,6 @@ enum ToolSetup {
     default: break
     }
     return setup
-  }
-
-  /// False when the tool needs an answer first: which event, a time that isn't
-  /// zero, or location access.
-  static func isReadyToFloat(
-    _ setup: FloatingToolConfiguration, recents: RecentFloats? = nil, canReadSpeed: Bool, now: Date = Date()
-  ) -> Bool {
-    guard (try? setup.validate()) != nil else { return false }
-    switch setup.kind {
-    case .countdown: return setup.duration > 0
-    case .event:
-      return setup.eventDate > now
-        && (recents ?? .shared).items.contains { $0.configuration.kind == .event && $0.configuration.eventDate == setup.eventDate }
-    case .speedometer: return canReadSpeed
-    default: return true
-    }
   }
 
   /// What the Text editor opens with: the unfinished draft, still or scrolling.

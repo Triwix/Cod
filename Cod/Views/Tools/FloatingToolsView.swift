@@ -215,9 +215,6 @@ struct PDFReferenceView: View {
         }
       }
       if mode == .flip {
-        Section("Window") {
-          FloatWindowShapePicker(selection: flipShapeSelection)
-        }
         Section {
           LabeledContent("When playing, next page every", value: "\(Int(flipInterval)) s")
           Slider(value: $flipInterval, in: Slideshow.intervalRange, step: 1)

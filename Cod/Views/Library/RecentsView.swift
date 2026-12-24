@@ -51,6 +51,7 @@ struct RecentsView: View {
                         rows(starred)
                     } header: {
                         Text("Starred").accessibilityIdentifier("library-favorites-heading")
+                            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 6, trailing: 0))
                     }
                 }
                 if !starredOnly {
@@ -60,6 +61,7 @@ struct RecentsView: View {
                             rows(recent)
                         } header: {
                             Text("Recent").accessibilityIdentifier("library-history-heading")
+                            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 6, trailing: 0))
                         }
                     }
                 }
@@ -142,19 +144,26 @@ struct RecentsView: View {
 
     @ViewBuilder private func rows(_ entries: [RecentEntry]) -> some View {
         ForEach(entries) { entry in
-            switch entry {
-            case let .snap(snap): snapRow(snap)
-            case let .tool(item): toolRow(item)
-            case let .link(item): linkRow(item)
+            Group {
+                switch entry {
+                case let .snap(snap): snapRow(snap)
+                case let .tool(item): toolRow(item)
+                case let .link(item): linkRow(item)
+                }
             }
+            // The list rounds off a section's corners. Room above the first row
+            // and below the last keeps their cards out of that curve.
+            .padding(.top, entry.id == entries.first?.id ? 12 : 0)
+            .padding(.bottom, entry.id == entries.last?.id ? 12 : 0)
         }
     }
 
     private func snapRow(_ snap: Snap) -> some View {
         RecentRow(
             title: snap.isVideo ? "Video" : snap.origin.label,
-            detail: [snap.recognizedText.flatMap(Self.snippet) ?? snap.dimensionLabel,
-                     snap.usedAt.formatted(.relative(presentation: .named))].joined(separator: " · "),
+            detail: snap.recognizedText.flatMap(Self.snippet) ?? snap.dimensionLabel,
+            date: snap.usedAt,
+            shape: CGSize(width: snap.pixelWidth, height: snap.pixelHeight),
             floatLabel: "Float \(snap.isVideo ? "video" : snap.origin.label.lowercased()) again, \(snap.dimensionLabel)",
             floatIdentifier: "library-capture-\(snap.id)",
             isStarred: snap.isFavorite,
@@ -163,14 +172,11 @@ struct RecentsView: View {
             onFloat: { coordinator.floatSnap(snap) }
         ) {
             SnapThumbnail(snap: snap)
-                .aspectRatio(1, contentMode: .fill)
-                .frame(width: 52, height: 52)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(alignment: .bottomTrailing) {
                     if snap.isVideo {
                         Image(systemName: "play.fill").font(.system(size: 10, weight: .bold))
                             .foregroundStyle(.white).padding(4)
-                            .background(.black.opacity(0.6), in: Circle()).padding(3)
+                            .background(.black.opacity(0.6), in: Circle()).padding(6)
                     }
                 }
         }
@@ -182,8 +188,9 @@ struct RecentsView: View {
     private func toolRow(_ item: RecentFloat) -> some View {
         RecentRow(
             title: item.title,
-            detail: [item.detail, item.floatedAt.formatted(.relative(presentation: .named))]
-                .filter { !$0.isEmpty }.joined(separator: " · "),
+            detail: item.detail,
+            date: item.floatedAt,
+            shape: item.configuration.canvasSize,
             floatLabel: "Float \(item.title) again" + (item.detail.isEmpty ? "" : ", \(item.detail)"),
             floatIdentifier: "recents-tool-\(item.configuration.kind.rawValue)",
             isStarred: item.isStarred,
@@ -214,8 +221,8 @@ struct RecentsView: View {
     private func linkRow(_ item: RecentLink) -> some View {
         RecentRow(
             title: item.displayTitle,
-            detail: [item.host ?? "", item.openedAt.formatted(.relative(presentation: .named))]
-                .filter { !$0.isEmpty }.joined(separator: " · "),
+            detail: item.host ?? "",
+            date: item.openedAt,
             floatLabel: "Open web video \(item.displayTitle)",
             floatIdentifier: "recents-link",
             isStarred: item.isStarred,
@@ -225,9 +232,8 @@ struct RecentsView: View {
         ) {
             Image(systemName: "play.rectangle.on.rectangle")
                 .font(.title3.weight(.medium)).foregroundStyle(Color.codActionBackground)
-                .frame(width: 52, height: 52)
-                .background(Color.codActionBackground.opacity(0.12),
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.codActionBackground.opacity(0.12))
         }
         .disabled(coordinator.isWorking)
         .contextMenu {
@@ -341,9 +347,13 @@ enum RecentEntry: Identifiable {
     }
 }
 
+/// The same small window as on the Float tab, with its name, details and age.
 private struct RecentRow<Thumbnail: View>: View {
     let title: String
     let detail: String
+    let date: Date
+    /// The window's proportions, as it floated.
+    var shape = CGSize(width: 16, height: 9)
     let floatLabel: String
     let floatIdentifier: String
     let isStarred: Bool
@@ -351,15 +361,25 @@ private struct RecentRow<Thumbnail: View>: View {
     let onStar: () -> Void
     let onFloat: () -> Void
     @ViewBuilder var thumbnail: () -> Thumbnail
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             Button(action: onFloat) {
-                HStack(spacing: 12) {
-                    thumbnail().accessibilityHidden(true)
+                HStack(spacing: 14) {
+                    let card = RecentCard.size(of: shape, width: textSize.isAccessibilitySize ? 96 : 136)
+                    Color.codCard
+                        .frame(width: card.width, height: card.height)
+                        .overlay { thumbnail() }
+                        .modifier(PictureFrame(radius: min(12, card.height / 4)))
+                        // One column, so the names line up.
+                        .frame(width: textSize.isAccessibilitySize ? 96 : 136)
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(title).font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(1)
-                        Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(2)
+                        if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(textSize.isAccessibilitySize ? 3 : 1) }
+                        Text(date.formatted(.relative(presentation: .named)))
+                            .font(.footnote).foregroundStyle(.secondary).lineLimit(textSize.isAccessibilitySize ? 3 : 1)
                     }
                     Spacer(minLength: 0)
                 }
@@ -372,6 +392,7 @@ private struct RecentRow<Thumbnail: View>: View {
                 Image(systemName: isStarred ? "star.fill" : "star")
                     .font(.body.weight(.medium))
                     .foregroundStyle(isStarred ? Color.yellow : Color.secondary)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -379,6 +400,22 @@ private struct RecentRow<Thumbnail: View>: View {
             .accessibilityLabel(isStarred ? "Unstar" : "Star")
             .accessibilityIdentifier(starIdentifier)
         }
+        .padding(.vertical, 6)
+        // On the page itself, like the tools on the Float tab.
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+}
+
+enum RecentCard {
+    /// Fits a window's proportions into the column. Extreme shapes stop where
+    /// their card would be too thin to recognize or tap.
+    static func size(of shape: CGSize, width: CGFloat) -> CGSize {
+        guard shape.width > 0, shape.height > 0 else { return CGSize(width: width, height: width * 9 / 16) }
+        let ratio = min(4, max(0.45, shape.width / shape.height))
+        let height = min(width / ratio, width * 0.8)
+        return CGSize(width: height * ratio, height: height)
     }
 }
 
@@ -398,15 +435,12 @@ struct ToolThumbnail: View {
         ZStack {
             Color(.tertiarySystemFill)
             if let image {
-                Image(uiImage: image).resizable().scaledToFit()
-                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous)).padding(2)
+                Image(uiImage: image).resizable().scaledToFill()
             } else {
                 Image(systemName: configuration.kind.icon)
                     .font(.title3.weight(.medium)).foregroundStyle(Color.codActionBackground)
             }
         }
-        .frame(width: 52, height: 52)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .task(id: Request(configuration: configuration, isDark: colorScheme == .dark)) {
             image = await Self.picture(of: configuration, isDark: colorScheme == .dark)
         }
@@ -416,7 +450,7 @@ struct ToolThumbnail: View {
         let window: UIImage?
         switch configuration.kind {
         case .document: window = configuration.documentPages.first.flatMap(Slideshow.page(named:))
-        case .slideshow: window = configuration.slideNames.first.flatMap(Slideshow.image(named:))
+        case .slideshow where configuration.slideNames.first.flatMap(Slideshow.image(named:)) == nil: window = nil
         default:
             var shown = configuration
             shown.interfaceStyle = isDark ? .dark : .light
@@ -429,7 +463,7 @@ struct ToolThumbnail: View {
             window = FloatingToolRenderer.render(configuration: shown, elapsed: 0, date: .now, metrics: still)
         }
         guard let window, window.size.width > 0, window.size.height > 0 else { return nil }
-        let scale = min(1, 160 / max(window.size.width, window.size.height))
+        let scale = min(1, 420 / max(window.size.width, window.size.height))
         return await window.byPreparingThumbnail(
             ofSize: CGSize(width: max(1, window.size.width * scale), height: max(1, window.size.height * scale)))
     }

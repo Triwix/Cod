@@ -1,10 +1,5 @@
-import CoreLocation
 import PhotosUI
 import SwiftUI
-
-enum HomeDestination: Hashable {
-    case text, tool(FloatingToolKind), safari
-}
 
 struct HomeView: View {
     @EnvironmentObject private var coordinator: CaptureCoordinator
@@ -13,18 +8,17 @@ struct HomeView: View {
 
     @EnvironmentObject private var pro: ProStore
     let showRecents: () -> Void
+    /// Opens the guide over the whole app, as on the first launch.
+    let showGuide: () -> Void
 
-    /// One item floats or opens by itself; several photos become an image set.
+    /// One item opens by itself; several photos become an image set.
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var choosingMedia = false
-    @State private var cropPickerItem: PhotosPickerItem?
-    @State private var choosingCrop = false
     @State private var mixedSelection: MixedSelection?
     @State private var assetTask: Task<Void, Never>?
     /// Quick loads finish before a progress card would be worth showing.
     @State private var showsProgress = false
     @ObservedObject private var photos = HomePhotos.shared
-    @State private var destination: HomeDestination?
     @StateObject private var recents = RecentFloats.shared
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var imports = MediaImportState()
@@ -57,11 +51,11 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             List {
-                Group { waitingCards }.listRowBackground(Color.codCard)
+                Group { waitingCards }.listRowBackground(Color.codCard).listSectionSpacing(16)
                 pictureSection
                 if !recents.items.isEmpty {
                     Section {
-                        RecentFloatsStrip(recents: recents).modifier(OpenRow())
+                        RecentFloatsStrip(recents: recents).modifier(OpenRow(vertical: 6))
                     } header: {
                         HStack {
                             Text("Recents").modifier(SectionTitle())
@@ -81,19 +75,24 @@ struct HomeView: View {
                     }
                 }
             }
-            .codFormStyle()
+            // The rows already keep space around their pictures.
+            .codFormStyle(spacing: 4)
             .floatingBar()
             .onAppear { coordinator.isFloatListVisible = true; isOnScreen = true; textDraft = ToolSetup.textDraft() }
             .onDisappear { coordinator.isFloatListVisible = false; isOnScreen = false }
-            .navigationDestination(item: $destination) { destination in
-                switch destination {
-                case .text: FloatingTextView()
-                case .tool(let kind): FloatingToolEditor(kind: kind)
-                case .safari: SafariVideoGuide()
-                }
-            }
+            // Tools open over this screen, so it doesn't appear again.
+            .onChange(of: coordinator.route?.id) { _, id in if id == nil { textDraft = ToolSetup.textDraft() } }
             .navigationTitle("Cod")
+            // The name shares the bar with the buttons instead of taking a row
+            // of its own. The system's inline title would sit in the middle.
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+                if #available(iOS 26, *) {
+                    ToolbarItem(placement: .topBarLeading) { AppName() }.sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .topBarLeading) { AppName() }
+                }
                 if !pro.isPro {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Pro") { coordinator.proPrompt = .init(feature: nil) }
@@ -101,8 +100,8 @@ struct HomeView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink("Guide & setup") { OneTapFloatGuide() }
-                        .accessibilityLabel("Floating guide & setup")
+                    Button(action: showGuide) { Image(systemName: "questionmark") }
+                        .accessibilityLabel("Guide").accessibilityIdentifier("open-guide")
                 }
             }
             .background(Color.codPage)
@@ -117,7 +116,6 @@ struct HomeView: View {
             if let url = shortcut.fileURL { ShortcutInstaller(url: url) }
         }
         .task(id: pickerItems) { await loadSelection(pickerItems) }
-        .task(id: cropPickerItem) { await loadPhoto(cropPickerItem, crop: true) }
         .task(id: selectedFile) { if let selectedFile { await openFile(selectedFile) } }
         .task(id: imports.requestID) {
             showsProgress = false
@@ -153,37 +151,16 @@ struct HomeView: View {
     private var pictureSection: some View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
-                VStack(spacing: 8) {
-                    LibraryGrid(
-                        photos: photos, height: min(pictureHeight, 260), playsClips: playsClips,
-                        onFloat: { openAsset($0) }, onCropItem: { openAsset($0, crop: true) },
-                        onChoose: { choosingMedia = true }, onCrop: { choosingCrop = true })
-                        .photosPicker(
-                            isPresented: $choosingMedia, selection: $pickerItems,
-                            maxSelectionCount: Slideshow.maximumImages, selectionBehavior: .ordered,
-                            matching: .any(of: [.images, .videos]), preferredItemEncoding: .current, photoLibrary: .shared())
-                    ScreenshotRow(
-                        photos: photos,
-                        onFloat: { Task { await coordinator.floatLatestScreenshot(minimalUI: true) } },
-                        onCrop: { Task { await coordinator.captureLatestScreenshot() } })
-                }
-                .disabled(coordinator.isWorking || isLoadingPhoto)
-                .photosPicker(isPresented: $choosingCrop, selection: $cropPickerItem, matching: .images, photoLibrary: .shared())
-                .confirmationDialog(
-                    "Videos float one at a time",
-                    isPresented: Binding(get: { mixedSelection != nil }, set: { if !$0 { mixedSelection = nil } }),
-                    titleVisibility: .visible, presenting: mixedSelection
-                ) { choice in
-                    if choice.photos.count > 1 {
-                        Button("Make a Set of \(choice.photos.count) Photos") { pickerItems = choice.photos }
-                    }
-                    Button("Open the First Item") { pickerItems = [choice.first] }
-                    Button("Cancel", role: .cancel) {}
-                } message: { choice in
-                    Text(choice.photos.count > 1
-                        ? "An image set can hold only photos, so the \(choice.videoCount == 1 ? "video" : "videos") you chose can't join it."
-                        : "You can open the first item you chose, then come back for the next.")
-                }
+                PictureRow(
+                    photos: photos, height: min(pictureHeight, 260), playsClips: playsClips,
+                    onOpen: { openAsset($0) },
+                    onScreenshot: { Task { await coordinator.openLatestScreenshot() } },
+                    onChoose: { choosingMedia = true })
+                    .photosPicker(
+                        isPresented: $choosingMedia, selection: $pickerItems,
+                        maxSelectionCount: Slideshow.maximumImages, selectionBehavior: .ordered,
+                        matching: .any(of: [.images, .videos]), preferredItemEncoding: .current, photoLibrary: .shared())
+                    .disabled(coordinator.isWorking || isLoadingPhoto)
                 if settings.showsOwnPhotos, !photos.hasFullAccess {
                     OwnPhotosRow(
                         canAsk: photos.status == .notDetermined,
@@ -199,12 +176,28 @@ struct HomeView: View {
             }
             .modifier(OpenRow())
         } header: {
-            Text("Tap a picture or tool to float it.")
-                .font(.subheadline).fontWeight(.regular).foregroundStyle(Color(.secondaryLabel)).textCase(nil)
-                .listRowInsets(OpenRow.captionInsets)
-        } footer: {
-            Text("Choose several photos to float them as a set. Files can be images, videos, animated GIFs, PDFs, Word, PowerPoint, Excel, Pages and Keynote documents, or text, Markdown and RTF.")
-                .listRowInsets(OpenRow.captionInsets)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Photos & videos").modifier(SectionTitle()).accessibilityAddTraits(.isHeader)
+                Text("Tap a picture or tool to float it.")
+                    .font(.subheadline).fontWeight(.regular).foregroundStyle(Color(.secondaryLabel)).textCase(nil)
+            }
+            .listRowInsets(OpenRow.captionInsets)
+        }
+        // An alert has no arrow, so it can't point at the wrong picture.
+        .alert(
+            "Videos float one at a time",
+            isPresented: Binding(get: { mixedSelection != nil }, set: { if !$0 { mixedSelection = nil } }),
+            presenting: mixedSelection
+        ) { choice in
+            if choice.photos.count > 1 {
+                Button("Make a Set of \(choice.photos.count) Photos") { pickerItems = choice.photos }
+            }
+            Button("Open the First Item") { pickerItems = [choice.first] }
+            Button("Cancel", role: .cancel) {}
+        } message: { choice in
+            Text(choice.photos.count > 1
+                ? "An image set can hold only photos, so the \(choice.videoCount == 1 ? "video" : "videos") you chose can't join it."
+                : "You can open the first item you chose, then come back for the next.")
         }
     }
 
@@ -228,7 +221,7 @@ struct HomeView: View {
     private func sourceButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 6) {
-                Image(systemName: icon).font(.body.weight(.medium)).foregroundStyle(Color.accentColor).frame(height: 22)
+                Image(systemName: icon).font(.body.weight(.medium)).foregroundStyle(Color.accentColor).frame(minHeight: 22)
                 Text(title).font(.footnote.weight(.medium)).foregroundStyle(.primary)
                     .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
             }
@@ -240,18 +233,17 @@ struct HomeView: View {
         .buttonStyle(PicturePressStyle())
     }
 
-    /// Floats one of the pictures shown on this screen, or opens it to crop.
-    private func openAsset(_ photo: HomePhoto, crop: Bool = false) {
+    /// Opens one of the pictures shown on this screen.
+    private func openAsset(_ photo: HomePhoto) {
         assetTask?.cancel()
         let request = imports.begin()
         coordinator.prioritizeExplicitInput()
         let input = coordinator.explicitInputID
-        if !crop, !photo.isVideo { pip.prewarm() }
         let asset = photo.asset
         assetTask = Task {
             defer { imports.finish(request) }
             do {
-                if photo.isVideo || (photo.isAnimated && !crop) {
+                if photo.isVideo || photo.isAnimated {
                     let video: VideoReference
                     if photo.isVideo {
                         let file = try await PhotoLibraryService.videoFile(for: asset)
@@ -262,24 +254,22 @@ struct HomeView: View {
                     }
                     try Task.checkCancellation()
                     guard imports.accepts(request), input == coordinator.explicitInputID else { return }
-                    // Without Pro the video screen still opens, to look and set up.
-                    coordinator.route = .init(kind: .video(video, autoFloat: pro.isPro && !crop, crop: crop))
+                    coordinator.route = .init(kind: .video(video))
                     return
                 }
                 let image = try await PhotoLibraryService.requestImage(for: asset)
                 try Task.checkCancellation()
                 guard imports.accepts(request), input == coordinator.explicitInputID else { return }
-                if crop { coordinator.restoreFloatingSelection(image, origin: .imported) }
-                else { coordinator.floatImmediately(image: image, origin: .imported) }
+                coordinator.openPicture(image, origin: .imported)
             } catch { if !Task.isCancelled { imports.fail(error, for: request) } }
         }
     }
 
-    /// One item behaves as it always has. Photos chosen together become an
-    /// image set; a choice with videos in it asks, since those float alone.
+    /// One item opens by itself. Photos chosen together become an image set;
+    /// a choice with videos in it asks, since those float alone.
     private func loadSelection(_ items: [PhotosPickerItem]) async {
         guard let first = items.first else { return }
-        guard items.count > 1 else { await loadPhoto(first, crop: false); return }
+        guard items.count > 1 else { await loadPhoto(first); return }
         let stills = items.filter { !Self.isMovie($0) }
         guard stills.count < items.count else { await loadImageSet(items); return }
         // The library sheet has to finish closing before a question can open.
@@ -292,19 +282,18 @@ struct HomeView: View {
         item.supportedContentTypes.contains { $0.conforms(to: .movie) }
     }
 
-    private func loadPhoto(_ item: PhotosPickerItem?, crop: Bool) async {
-        guard let item else { return }
+    private func loadPhoto(_ item: PhotosPickerItem) async {
         let request = imports.begin()
         coordinator.prioritizeExplicitInput()
         let input = coordinator.explicitInputID
         defer {
             if imports.accepts(request) {
                 imports.finish(request)
-                if crop { cropPickerItem = nil } else { pickerItems = [] }
+                pickerItems = []
             }
         }
         do {
-            if !crop, Self.isMovie(item) {
+            if Self.isMovie(item) {
                 guard let video = try await item.loadTransferable(type: PickedVideo.self) else {
                     throw VisualFileImport.ImportError.unavailable
                 }
@@ -318,7 +307,7 @@ struct HomeView: View {
             }
             try Task.checkCancellation()
             guard imports.accepts(request), input == coordinator.explicitInputID else { return }
-            if !crop, AnimatedImageImport.isAnimatedGIF(data) {
+            if AnimatedImageImport.isAnimatedGIF(data) {
                 let video = try await AnimatedImageImport.video(data)
                 try Task.checkCancellation()
                 guard imports.accepts(request), input == coordinator.explicitInputID else { return }
@@ -327,16 +316,15 @@ struct HomeView: View {
             }
             let image = try await VisualFileImport.decodedImage(from: data)
             guard imports.accepts(request), input == coordinator.explicitInputID else { return }
-            if crop { coordinator.restoreFloatingSelection(image, origin: .imported) }
-            else { coordinator.floatImmediately(image: image, origin: .imported) }
+            coordinator.openPicture(image, origin: .imported)
         } catch {
             if !Task.isCancelled { imports.fail(error, for: request) }
         }
     }
 
-    /// Image sets need at least two pictures; one picture floats normally.
+    /// Image sets need at least two pictures; one picture opens by itself.
     private func loadImageSet(_ items: [PhotosPickerItem]) async {
-        guard !items.isEmpty else { return }
+        guard items.count > 1 else { return }
         let request = imports.begin()
         coordinator.prioritizeExplicitInput()
         let input = coordinator.explicitInputID
@@ -344,24 +332,18 @@ struct HomeView: View {
             if imports.accepts(request) { imports.finish(request); pickerItems = [] }
         }
         do {
-            // One picture floats at full size. Several are resized and written
-            // one at a time, so a large set never sits in memory.
-            let staged = items.count > 1 ? try Slideshow.Staged() : nil
+            // Resized and written one at a time, so a large set never sits in
+            // memory.
+            let staged = try Slideshow.Staged()
             for item in items {
                 guard let data = try await item.loadTransferable(type: Data.self) else {
                     throw VisualFileImport.ImportError.unavailable
                 }
                 try Task.checkCancellation()
                 guard imports.accepts(request), input == coordinator.explicitInputID else { return }
-                if let staged {
-                    try await Slideshow.add(data, to: staged)
-                } else {
-                    let image = try await VisualFileImport.decodedImage(from: data)
-                    guard imports.accepts(request), input == coordinator.explicitInputID else { return }
-                    coordinator.floatImmediately(image: image, origin: .imported)
-                }
+                try await Slideshow.add(data, to: staged)
             }
-            guard let staged, imports.accepts(request), input == coordinator.explicitInputID else { return }
+            guard imports.accepts(request), input == coordinator.explicitInputID else { return }
             coordinator.openImageSet(staged)
         } catch { if !Task.isCancelled { imports.fail(error, for: request) } }
     }
@@ -374,6 +356,7 @@ struct HomeView: View {
                 ForEach(FloatCategory.time.kinds) { kind in toolTile(kind) }
             }
             .modifier(OpenRow())
+            .disabled(coordinator.isWorking)
         } header: {
             Text(FloatCategory.time.title).modifier(SectionTitle()).listRowInsets(OpenRow.captionInsets)
         }
@@ -381,21 +364,19 @@ struct HomeView: View {
             ToolGrid(columns: 2) {
                 ToolTile(
                     title: "Text & Teleprompter", name: "text", isPro: true,
-                    isFloating: isFloating(.teleprompter), isEnabled: !coordinator.isWorking,
-                    onTap: floatText, onSettings: { destination = .text }
+                    isFloating: isFloating(.teleprompter),
+                    onTap: { open(.newText, floating: .teleprompter) }
                 ) { TextToolPreview(draft: textDraft).equatable() }
                 toolTile(.system)
                 toolTile(.speedometer)
-                ToolTile(title: "Safari Video", name: "safari-video", floats: false, onTap: { destination = .safari }) {
+                ToolTile(title: "Safari Video", name: "safari-video", onTap: { open(.safariGuide) }) {
                     PreviewPicture(image: UIImage(named: "ExampleKoi"), clip: .example, plays: playsClips)
                 }
             }
             .modifier(OpenRow())
+            .disabled(coordinator.isWorking)
         } header: {
             Text("Text, device & web").modifier(SectionTitle()).listRowInsets(OpenRow.captionInsets)
-        } footer: {
-            Text("Safari Video adds a Float button to videos while you browse in Safari. Video from a Link, above, opens a page here in Cod instead.")
-                .listRowInsets(OpenRow.captionInsets)
         }
     }
 
@@ -403,8 +384,7 @@ struct HomeView: View {
         let setup = ToolSetup.current(kind)
         return ToolTile(
             title: kind.title, name: kind.rawValue, isPro: ProFeature.forTool(kind) != nil, isFloating: isFloating(kind),
-            isEnabled: !coordinator.isWorking,
-            onTap: { float(setup) }, onSettings: { destination = .tool(kind) }
+            onTap: { open(.newTool(kind), floating: kind) }
         ) { ToolPreview(setup: setup, isLive: isLive).equatable() }
     }
 
@@ -412,33 +392,10 @@ struct HomeView: View {
         (pip.isActive || pip.status.isBusy) && pip.toolSession?.configuration.kind == kind
     }
 
-    /// Floats what the tile shows. A tool that needs an answer first opens its
-    /// editor, and so does a Pro tool without Pro: setting up stays free.
-    private func float(_ setup: FloatingToolConfiguration) {
-        if isFloating(setup.kind) { coordinator.route = .init(kind: .nowFloating); return }
-        let location = CLLocationManager().authorizationStatus
-        let canReadSpeed = location == .authorizedWhenInUse || location == .authorizedAlways
-        guard pro.isPro || ProFeature.forTool(setup.kind) == nil,
-              ToolSetup.isReadyToFloat(setup, canReadSpeed: canReadSpeed) else {
-            destination = .tool(setup.kind)
-            return
-        }
-        coordinator.floatRecent(setup)
-    }
-
-    private func floatText() {
-        if isFloating(.teleprompter) { coordinator.route = .init(kind: .nowFloating); return }
-        let draft = ToolSetup.textDraft()
-        let isBlank = draft.configuration.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        guard pro.isPro, !isBlank else { destination = .text; return }
-        if draft.teleprompterEnabled {
-            coordinator.floatRecent(draft.configuration)
-        } else {
-            do {
-                let card = try draft.stillImage(for: coordinator.currentInterfaceStyle)
-                coordinator.floatImmediately(image: card, origin: .imported)
-            } catch { coordinator.toast = .failure("Couldn't float this text", error.localizedDescription) }
-        }
+    /// Slides a tool up over the Float tab, or the controls when it's floating.
+    private func open(_ tool: CaptureCoordinator.Route.Kind, floating kind: FloatingToolKind? = nil) {
+        coordinator.prioritizeExplicitInput()
+        coordinator.route = .init(kind: kind.map(isFloating) == true ? .nowFloating : tool)
     }
 
     private func openFile(_ url: URL) async {
@@ -453,7 +410,7 @@ struct HomeView: View {
             try Task.checkCancellation()
             guard imports.accepts(request), input == coordinator.explicitInputID else { return }
             switch content {
-            case .image(let image): coordinator.restoreFloatingSelection(image, origin: .imported)
+            case .image(let image): coordinator.openPicture(image, origin: .imported)
             case .video(let reference): coordinator.route = .init(kind: .video(reference))
             case .pdf(let reference): coordinator.route = .init(kind: .pdf(reference))
             case .text(let text, let note): coordinator.route = .init(kind: .text(text, note: note))
@@ -470,7 +427,7 @@ struct HomeView: View {
                 Button("Cancel Import", role: .cancel) {
                     imports.cancel()
                     assetTask?.cancel()
-                    pickerItems = []; cropPickerItem = nil; selectedFile = nil
+                    pickerItems = []; selectedFile = nil
                 }.frame(minHeight: 44).accessibilityIdentifier("cancel-media-import")
             }
             if let failure = imports.failure {
@@ -486,12 +443,12 @@ struct HomeView: View {
 
     private var introductionCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Keep it in view", systemImage: "pip.enter")
+            Label("New to Cod?", systemImage: "pip.enter")
                 .font(.headline.weight(.medium)).accessibilityAddTraits(.isHeader)
-            Text("Float a reference over other apps. Start below or take a quick tour.")
+            Text("The guide shows everything Cod can float. It stays under the question mark, top right.")
                 .font(.subheadline).foregroundStyle(.secondary)
             HStack(spacing: 16) {
-                NavigationLink("Quick introduction") { FloatingIntroductionView() }
+                Button("Open the guide", action: showGuide)
                     .buttonStyle(CodActionStyle(emphasis: .secondary, compact: true))
                     .accessibilityIdentifier("open-introduction")
                 Button("Not now") { settings.hasCompletedIntroduction = true }
@@ -632,9 +589,10 @@ struct HomeView: View {
 /// A list row whose content sits straight on the page. The list still rounds
 /// the row's corners, so the padding keeps them off the content.
 private struct OpenRow: ViewModifier {
-    static let captionInsets = EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4)
+    static let captionInsets = EdgeInsets()
+    var vertical: CGFloat = 12
     func body(content: Content) -> some View {
-        content.padding(.vertical, 12)
+        content.padding(.vertical, vertical)
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
     }
@@ -649,10 +607,9 @@ struct SnapThumbnail: View {
     var body: some View {
         ZStack {
             Color(.tertiarySystemFill)
-            if let image { Image(uiImage: image).resizable().scaledToFit().padding(4) }
+            if let image { Image(uiImage: image).resizable().scaledToFill() }
         }
         .task(id: snap.id) { image = store.thumbnail(for: snap) }
-        .clipped()
     }
 }
 
@@ -661,4 +618,11 @@ struct SectionTitle: ViewModifier {
   func body(content: Content) -> some View {
     content.font(.title3.weight(.bold)).foregroundStyle(Color.primary).textCase(nil)
   }
+}
+
+private struct AppName: View {
+    var body: some View {
+        Text("Cod").font(.title.bold()).fixedSize().dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .accessibilityAddTraits(.isHeader)
+    }
 }

@@ -24,18 +24,45 @@ final class Release18Tests: XCTestCase {
       restored.hasDismissedFloatSetupTip, "A tour doesn't claim a Shortcut is installed")
   }
 
-  func testIntroductionPagesOfferTheirShortcutsAndPicturesAreBundled() {
-    XCTAssertEqual(IntroPage.allCases.map(\.shortcut), [nil, nil, .screenshotCrop, .shareImage])
-    XCTAssertEqual(IntroPage.shortcuts.next, .shortcuts)
-    for word in ["photo", "video", "document"] { XCTAssertTrue(IntroPage.whole.detail.contains(word), word) }
-    for name in ["BackTapPhone", "ExampleScreenshot", "ExampleLake", "ExampleKoi"] { XCTAssertNotNil(UIImage(named: name), name) }
+  func testTheGuideIsFiveShortPagesThatStillTeachEverything() {
+    XCTAssertEqual(IntroPage.allCases, [.keep, .steps, .everything, .anywhere, .pro])
+    XCTAssertEqual(IntroPage.pro.next, .pro)
+    let taught = IntroPage.allCases.map { $0.detail + " " + $0.pictureLabel }.joined(separator: " ").lowercased()
+    for word in [
+      "crop", "photos", "video", "document", "pdf", "gif", "recents", "teleprompter", "safari", "back tap", "siri",
+      "action button", "control center", "widget", "automation", "pro",
+    ] { XCTAssertTrue(taught.contains(word), word) }
+    for feature in ProFeature.allCases { XCTAssertTrue(IntroPage.pro.pictureLabel.contains(feature.title), feature.title) }
+    for name in ["BackTapPhone", "ExampleScreenshot", "ExampleLake", "ExampleKoi", "ExampleDunes"] { XCTAssertNotNil(UIImage(named: name), name) }
+  }
+
+  func testTheGuideOffersProWithItsRealPriceAndTrial() {
+    let week = TrialLength(value: 1, unit: .week)
+    XCTAssertEqual(ProCopy.offerButton(trial: week), "Try Pro Free for 7 Days")
+    XCTAssertEqual(ProCopy.offerButton(trial: nil), "Get Cod Pro")
+    let offer = ProCopy.offer(yearly: "$11.99", trial: week)
+    XCTAssertTrue(offer.contains("free for 7 days, then $11.99 a year until you cancel"), offer)
+    XCTAssertFalse(ProCopy.offer(yearly: "$11.99", trial: nil).contains("free"))
+    XCTAssertFalse(ProCopy.offer(yearly: nil, trial: week).contains("free"), "No trial is promised without a price")
+  }
+
+  func testRecentCardsKeepTheShapeThatFloated() {
+    let wide = RecentCard.size(of: .init(width: 960, height: 540), width: 136)
+    XCTAssertEqual(wide.width, 136, accuracy: 0.01); XCTAssertEqual(wide.height, 76.5, accuracy: 0.01)
+    for shape in [CGSize(width: 675, height: 1200), .init(width: 900, height: 240), .init(width: 680, height: 680)] {
+      let card = RecentCard.size(of: shape, width: 136)
+      XCTAssertEqual(card.width / card.height, shape.width / shape.height, accuracy: 0.01)
+      XCTAssertLessThanOrEqual(card.width, 136.01); XCTAssertLessThanOrEqual(card.height, 109)
+    }
+    XCTAssertGreaterThan(RecentCard.size(of: .init(width: 4000, height: 40), width: 136).height, 30)
+    XCTAssertEqual(RecentCard.size(of: .zero, width: 136).height, 76.5, accuracy: 0.01)
   }
 
   @MainActor func testRecentToolsShowTheirWindow() async {
     for kind in [FloatingToolKind.stopwatch, .countdown, .clock, .pomodoro, .worldClock, .system, .speedometer] {
       let image = await ToolThumbnail.picture(of: .init(kind: kind), isDark: true)
       XCTAssertNotNil(image, kind.title)
-      XCTAssertLessThanOrEqual(max(image?.size.width ?? 999, image?.size.height ?? 999), 161, kind.title)
+      XCTAssertLessThanOrEqual(max(image?.size.width ?? 999, image?.size.height ?? 999), 421, kind.title)
     }
     let missing = await ToolThumbnail.picture(of: .init(kind: .document), isDark: false)
     XCTAssertNil(missing, "Without stored pages the icon stays")

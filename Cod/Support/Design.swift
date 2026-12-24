@@ -72,17 +72,20 @@ struct CodRowLabel: View {
 
 private struct CodFormStyle: ViewModifier {
     let page: Color
+    let spacing: CGFloat
     func body(content: Content) -> some View {
         content
             .environment(\.defaultMinListRowHeight, 48)
-            .listSectionSpacing(20)
+            .listSectionSpacing(spacing)
             .scrollContentBackground(.hidden)
             .background(page)
     }
 }
 
 extension View {
-    func codFormStyle(page: Color = .codPage) -> some View { modifier(CodFormStyle(page: page)) }
+    func codFormStyle(page: Color = .codPage, spacing: CGFloat = 20) -> some View {
+        modifier(CodFormStyle(page: page, spacing: spacing))
+    }
 }
 
 /// Cod's page and cards on every screen: pale water, or the app icon's navy.

@@ -33,14 +33,20 @@ final class ReleaseUXTests: XCTestCase {
         cod.launchArguments = ["--launch-ui-test"]
         cod.launch()
         XCTAssertFalse(install.exists, "Hiding the tip must persist")
-        let guide = cod.buttons["Floating guide & setup"]
-        for _ in 0..<12 where !guide.isHittable { cod.swipeUp() }
-        XCTAssertTrue(guide.isHittable)
-        guide.tap()
+        openSetup()
         XCTAssertTrue(
             cod.buttons["install-share-shortcut"].waitForExistence(timeout: 5),
             "The installer remains available after hiding the tip")
         capture("Floating guide - share first")
+    }
+
+    /// Every setup option is on the Shortcuts tab; the question mark opens the guide.
+    private func openSetup() {
+        cod.tabBars.buttons["Shortcuts"].tap()
+        let setup = cod.buttons["Set up fast floating"]
+        for _ in 0..<10 where !setup.isHittable || setup.frame.maxY > cod.tabBars.firstMatch.frame.minY { cod.swipeUp(velocity: .slow) }
+        XCTAssertTrue(setup.isHittable)
+        setup.tap()
     }
 
     func testHomeAndGuideRemainUsableAtLargestTextSize() {
@@ -64,9 +70,7 @@ final class ReleaseUXTests: XCTestCase {
     func testGuideExplainsBothBackTapFlowsAndTheRequiredScreenshotBinding() {
         cod.launchArguments = ["--launch-ui-test"]
         cod.launch()
-        let guide = cod.buttons["Floating guide & setup"]
-        for _ in 0..<10 where !guide.isHittable { cod.swipeUp() }
-        guide.tap()
+        openSetup()
         let crop = cod.staticTexts["Back Tap · crop first"]
         for _ in 0..<16 where !crop.isHittable { cod.swipeUp() }
         XCTAssertTrue(crop.isHittable)

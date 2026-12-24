@@ -194,15 +194,6 @@ struct FloatingTextView: View {
           TeleprompterOptions(configuration: $draft.configuration)
         }
       }
-      if !usesImageLayout, draft.teleprompterEnabled {
-        Section {
-          FloatWindowShapePicker(selection: $draft.configuration.windowShape)
-        } header: {
-          Text("Window")
-        } footer: {
-          Text("Tall shapes show more lines at once.")
-        }
-      }
       if !usesImageLayout {
         Section("Readability") {
           FloatingAppearancePicker(

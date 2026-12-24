@@ -22,15 +22,9 @@ struct SettingsView: View {
         NavigationStack {
             CodForm {
                 proSection
-                shareSheetSection
-                floatTabSection
-                playbackSection
-                activationSection
-                actionsSection
-                recognitionSection
-                historySection
-                savingSection
-                feelSection
+                floatingSection
+                editorSection
+                recentsSection
                 aboutSection
             }
             .codFormStyle()
@@ -79,125 +73,25 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Activation
+    // MARK: - Floating
 
-    private var activationSection: some View {
-        Section {
-            Picker("When offering a new screenshot", selection: $settings.arrivalMode) {
-                ForEach(ArrivalMode.allCases) { mode in
-                    Text(mode.label).tag(mode)
-                }
-            }
-
-            if settings.arrivalMode == .instant {
-                Picker("Instant action", selection: $settings.instantAction) {
-                    ForEach(SnapAction.availableCases) { action in
-                        Label(action.title, systemImage: action.systemImage).tag(action)
-                    }
-                }
-            }
-
-            Toggle("Offer new screenshots on launch", isOn: $settings.watchScreenshots)
-
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("Capture delay")
-                    Spacer()
-                    Text(settings.captureDelay == 0 ? "None" : String(format: "%.1fs", settings.captureDelay))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-                Slider(value: $settings.captureDelay, in: 0...2, step: 0.1)
-            }
-        } header: {
-            Text("Screenshot editor")
-        } footer: {
-            Text(
-                "These options apply to automatic screenshot offers. Explicit Float and Crop buttons and Shortcuts always do the action you choose. \(settings.arrivalMode.detail)"
-            )
-        }
-    }
-
-    // MARK: - Actions
-
-    private var shareSheetSection: some View {
-        Group {
-            Section {
-                NavigationLink("Quick introduction") { FloatingIntroductionView() }
-                    .accessibilityIdentifier("reopen-introduction")
-                NavigationLink {
-                    OneTapFloatGuide()
-                } label: {
-                    CodRowLabel("Set up fast floating", systemImage: "bolt")
-                }
-                NavigationLink { ShortcutIdeasView() } label: {
-                    CodRowLabel("Shortcut ideas", systemImage: "square.2.layers.3d")
-                }
-                .accessibilityIdentifier("settings-shortcut-ideas")
-                Toggle(
-                    "One tap float",
-                    isOn: Binding(
-                        get: { settings.oneTapFloat },
-                        set: { settings.setOneTapFloat($0) }
-                    ))
-            } header: {
-                Text("Floating")
-            } footer: {
-                Text(
-                    "Skip cropping for pasted and shared images. Explicit Float and Crop actions always follow your choice."
-                )
-            }
-            Section {
-                Toggle(
-                    "Tap notification to float",
-                    isOn: Binding(
-                        get: { settings.useFloatNotification },
-                        set: { enabled in
-                            if !enabled {
-                                settings.setUseFloatNotification(false)
-                                ShareFloatNotifications().remove()
-                            } else {
-                                isEnablingNotifications = true
-                                Task { @MainActor in
-                                    defer { isEnablingNotifications = false }
-                                    do {
-                                        if try await ShareFloatNotifications().requestPermission() {
-                                            settings.setUseFloatNotification(true)
-                                        } else {
-                                            settings.sharePreferenceError =
-                                                "Allow notifications for Cod in iPhone Settings to use this launch option."
-                                        }
-                                    } catch { settings.sharePreferenceError = error.localizedDescription }
-                                }
-                            }
-                        }
-                    )
-                )
+    private var floatingSection: some View {
+        Section("Floating") {
+            SettingToggle(
+                "One tap float", icon: "bolt", detail: "Skips cropping for pasted and shared images",
+                isOn: Binding(get: { settings.oneTapFloat }, set: { settings.setOneTapFloat($0) }))
+            SettingToggle(
+                "Tap notification to float", icon: "bell", detail: "After Share → Cod, a notification floats the image",
+                isOn: notificationChoice)
                 .disabled(isEnablingNotifications)
-                if let error = settings.sharePreferenceError {
-                    Text(error).font(.footnote).foregroundStyle(.red)
-                }
-                DisclosureGroup("Why sharing needs another step") {
-                    Text("The Cod app icon runs a Share extension. iOS doesn't let that extension launch Cod directly; the full app must open to start PiP. Tap its notification or open Cod manually.")
-                    Text("The Float with Cod Share Shortcut opens Cod directly and avoids the notification tap. Focus, summaries and banner settings may hide or delay a notification.")
-                    Text("One tap float skips cropping; it doesn't open Cod automatically. Explicit Float Shortcuts always float their supplied image. Photo and screenshot buttons always follow the action you choose.")
-                }
-                .font(.subheadline).foregroundStyle(.secondary)
-                .accessibilityIdentifier("share-route-explanation")
-            } header: {
-                Text("Share → Cod app icon")
-            } footer: {
-                Text(
-                    "Share → Cod, then tap its notification. You can also open Cod manually. The Share Shortcut is the faster route."
-                )
+            if let error = settings.sharePreferenceError {
+                Text(error).font(.footnote).foregroundStyle(.red)
             }
-        }
-    }
-
-    private var floatTabSection: some View {
-        Section {
-            Toggle("Show my photos", isOn: $settings.showsOwnPhotos)
+            SettingToggle(
+                "Show my photos", icon: "photo.on.rectangle", detail: "Your newest ones on the Float tab. They stay on this iPhone",
+                isOn: $settings.showsOwnPhotos)
                 .accessibilityIdentifier("show-own-photos")
+                .onChange(of: settings.showsOwnPhotos) { _, shows in homePhotos.refresh(enabled: shows) }
             if settings.showsOwnPhotos, !homePhotos.hasFullAccess {
                 Button(homePhotos.status == .notDetermined ? "Allow Photos" : "Allow Full Access in iPhone Settings") {
                     if homePhotos.status == .notDetermined {
@@ -206,85 +100,55 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier("settings-allow-photos")
             }
-        } header: {
-            Text("Float tab")
-        } footer: {
-            Text(
-                "Shows your latest screenshot and your newest photos and videos on the Float tab, ready to float. This needs Full Photos Access, and they stay on this iPhone. When it's off, the Float tab shows Cod's example pictures; every button works the same."
-            )
-        }
-        .onChange(of: settings.showsOwnPhotos) { _, shows in homePhotos.refresh(enabled: shows) }
-    }
-
-    private var playbackSection: some View {
-        Section {
-            Toggle("Keep other audio playing", isOn: $settings.keepOtherAudioPlaying)
-        } header: {
-            Text("Picture in Picture")
-        } footer: {
-            Text(
-                    "After PiP starts, switch apps yourself. iOS controls the window. If PiP stops when you leave Cod, try turning this off."
-            )
+            SettingToggle(
+                "Keep other audio playing", icon: "speaker.wave.2", detail: "If the window closes when you leave Cod, turn this off",
+                isOn: $settings.keepOtherAudioPlaying)
         }
     }
 
-    private var actionsSection: some View {
-        Section {
-            NavigationLink {
-                ActionOrderView()
-            } label: {
-                HStack {
-                    Text("Action bar")
-                    Spacer()
-                    Text("\(settings.visibleActions.count) shown")
-                        .foregroundStyle(.secondary)
+    private var notificationChoice: Binding<Bool> {
+        Binding(
+            get: { settings.useFloatNotification },
+            set: { enabled in
+                if !enabled {
+                    settings.setUseFloatNotification(false)
+                    ShareFloatNotifications().remove()
+                } else {
+                    isEnablingNotifications = true
+                    Task { @MainActor in
+                        defer { isEnablingNotifications = false }
+                        do {
+                            if try await ShareFloatNotifications().requestPermission() {
+                                settings.setUseFloatNotification(true)
+                            } else {
+                                settings.sharePreferenceError =
+                                    "Allow notifications for Cod in iPhone Settings to use this launch option."
+                            }
+                        } catch { settings.sharePreferenceError = error.localizedDescription }
+                    }
                 }
+            })
+    }
+
+    // MARK: - Cropping and text
+
+    private var editorSection: some View {
+        Section("Cropping and text") {
+            NavigationLink { NewScreenshotsView() } label: {
+                SettingValue("New screenshots", icon: "camera.viewfinder", value: settings.watchScreenshots ? "On" : "Off")
             }
-        } header: {
-            Text("In-app actions")
-        } footer: {
-            Text(
-                "Choose actions for Cod's own crop editor. The share-sheet crop screen only offers Float.")
+            NavigationLink { CropEditorSettingsView() } label: {
+                SettingValue("Crop editor", icon: "crop", value: "\(settings.visibleActions.count) actions")
+            }
+            NavigationLink { TextRecognitionView() } label: {
+                SettingValue("Text recognition", icon: "text.viewfinder", value: settings.ocrAccuracy.label)
+            }
         }
     }
 
-    // MARK: - Recognition
+    // MARK: - Recents
 
-    private var recognitionSection: some View {
-        Section {
-            Picker("Accuracy", selection: $settings.ocrAccuracy) {
-                ForEach(OCRAccuracy.allCases) { level in
-                    Text(level.label).tag(level)
-                }
-            }
-            .pickerStyle(.segmented)
-
-            NavigationLink {
-                OCRLanguageView()
-            } label: {
-                HStack {
-                    Text("Languages")
-                    Spacer()
-                    Text(
-                        settings.ocrLanguages.isEmpty
-                            ? "Automatic" : settings.ocrLanguages.joined(separator: ", ")
-                    )
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                }
-            }
-
-            Toggle("Language correction", isOn: $settings.ocrLanguageCorrection)
-        } header: {
-            Text("Text recognition")
-        } footer: {
-            Text(settings.ocrAccuracy.detail)
-        }
-    }
-
-    // MARK: - History
-
-    private var historySection: some View {
+    private var recentsSection: some View {
         Section {
             Picker(
                 "Keep",
@@ -320,12 +184,14 @@ struct SettingsView: View {
             Button("Clear Recents…", role: .destructive) { confirmClearHistory = true }
                 .disabled(!cleaner.hasAnything)
                 .accessibilityIdentifier("clear-history")
+
+            NavigationLink { PhotosAlbumView() } label: {
+                SettingValue("Save to an album", icon: nil, value: settings.saveToDedicatedAlbum ? settings.albumName : "Off")
+            }
         } header: {
-            Text("History")
+            Text("Recents")
         } footer: {
-            Text(
-                "Saved media stay on this device and may be included in backups. The limit covers images and videos. Off also stops saving web links. Recent tools, including scripts and document pages, are kept until you clear them. Starred items, named cards and presets stay saved when History is Off or its limit is reduced. Clear Recents lets you clear recent history or delete everything, including those saves, after confirmation. Photos copies and pending shares aren't removed."
-            )
+            Text("Kept on this iPhone, and may be in its backups. The limit covers images and videos. Starred items, named cards and presets stay until you delete them.")
         }
     }
 
@@ -344,45 +210,6 @@ struct SettingsView: View {
         settings.historyLimit = limit
         store.trim(to: limit)
         if limit == .off { links.clearUnstarred() }
-    }
-
-    // MARK: - Saving
-
-    private var savingSection: some View {
-        Section {
-            Toggle("Save to a dedicated album", isOn: $settings.saveToDedicatedAlbum)
-            if settings.saveToDedicatedAlbum {
-                HStack {
-                    Text("Album name")
-                    Spacer()
-                    TextField("Cod", text: $settings.albumName)
-                        .multilineTextAlignment(.trailing)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        } header: {
-            Text("Saving")
-        } footer: {
-            Text(
-                "Dedicated albums require Full Photos Access. With Limited or Add-Only access, Cod saves to Recents instead."
-            )
-        }
-    }
-
-    // MARK: - Feel
-
-    private var feelSection: some View {
-        Section {
-            Toggle("Haptics", isOn: $settings.hapticsEnabled)
-            Toggle("Detect blocks to tap", isOn: $settings.smartRegions)
-            Toggle("Magnifier while dragging", isOn: $settings.showMagnifier)
-        } header: {
-            Text("Crop surface")
-        } footer: {
-            Text(
-                "Block detection outlines paragraphs and cards so you can snap the selection onto one with a single tap."
-            )
-        }
     }
 
     // MARK: - Pro
@@ -452,7 +279,197 @@ struct SettingsView: View {
                 value:
                     "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"))"
             )
+        } footer: {
+            Text("Inspired by Snapper.")
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.top, 8)
         }
+    }
+}
+
+// MARK: - Rows
+
+/// A switch that explains itself, so sections need no paragraph below them.
+private struct SettingToggle: View {
+    let title: String
+    let icon: String
+    let detail: String
+    @Binding var isOn: Bool
+
+    init(_ title: String, icon: String, detail: String, isOn: Binding<Bool>) {
+        self.title = title
+        self.icon = icon
+        self.detail = detail
+        _isOn = isOn
+    }
+
+    var body: some View {
+        Toggle(isOn: $isOn) { CodRowLabel(title, systemImage: icon, detail: detail) }
+            .accessibilityLabel(title)
+            .accessibilityHint(detail)
+    }
+}
+
+/// A row that opens a page, with what's chosen there now.
+private struct SettingValue: View {
+    let title: String
+    let icon: String?
+    let value: String
+
+    init(_ title: String, icon: String?, value: String) {
+        self.title = title
+        self.icon = icon
+        self.value = value
+    }
+
+    var body: some View {
+        LabeledContent {
+            Text(value).lineLimit(1)
+        } label: {
+            if let icon { CodRowLabel(title, systemImage: icon) } else { Text(title) }
+        }
+    }
+}
+
+// MARK: - New screenshots
+
+private struct NewScreenshotsView: View {
+    @EnvironmentObject private var settings: AppSettings
+
+    var body: some View {
+        CodForm {
+            Section {
+                Toggle("Offer new screenshots on launch", isOn: $settings.watchScreenshots)
+                Picker("When offering a new screenshot", selection: $settings.arrivalMode) {
+                    ForEach(ArrivalMode.allCases) { mode in
+                        Text(mode.label).tag(mode)
+                    }
+                }
+
+                if settings.arrivalMode == .instant {
+                    Picker("Instant action", selection: $settings.instantAction) {
+                        ForEach(SnapAction.availableCases) { action in
+                            Label(action.title, systemImage: action.systemImage).tag(action)
+                        }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("Capture delay")
+                        Spacer()
+                        Text(settings.captureDelay == 0 ? "None" : String(format: "%.1fs", settings.captureDelay))
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    Slider(value: $settings.captureDelay, in: 0...2, step: 0.1)
+                }
+            } footer: {
+                Text(
+                    "These options apply to automatic screenshot offers. Explicit Float and Crop buttons and Shortcuts always do the action you choose. \(settings.arrivalMode.detail)"
+                )
+            }
+        }
+        .codFormStyle()
+        .navigationTitle("New Screenshots")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - Crop editor
+
+private struct CropEditorSettingsView: View {
+    @EnvironmentObject private var settings: AppSettings
+
+    var body: some View {
+        CodForm {
+            Section {
+                NavigationLink { ActionOrderView() } label: {
+                    LabeledContent("Action bar", value: "\(settings.visibleActions.count) shown")
+                }
+            } footer: {
+                Text("Choose actions for Cod's own crop editor. The share-sheet crop screen only offers Float.")
+            }
+            Section {
+                Toggle("Detect blocks to tap", isOn: $settings.smartRegions)
+                Toggle("Magnifier while dragging", isOn: $settings.showMagnifier)
+                Toggle("Haptics", isOn: $settings.hapticsEnabled)
+            } footer: {
+                Text("Block detection outlines paragraphs and cards so you can snap the selection onto one with a single tap.")
+            }
+        }
+        .codFormStyle()
+        .navigationTitle("Crop Editor")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - Text recognition
+
+private struct TextRecognitionView: View {
+    @EnvironmentObject private var settings: AppSettings
+
+    var body: some View {
+        CodForm {
+            Section {
+                Picker("Accuracy", selection: $settings.ocrAccuracy) {
+                    ForEach(OCRAccuracy.allCases) { level in
+                        Text(level.label).tag(level)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                NavigationLink {
+                    OCRLanguageView()
+                } label: {
+                    HStack {
+                        Text("Languages")
+                        Spacer()
+                        Text(
+                            settings.ocrLanguages.isEmpty
+                                ? "Automatic" : settings.ocrLanguages.joined(separator: ", ")
+                        )
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    }
+                }
+
+                Toggle("Language correction", isOn: $settings.ocrLanguageCorrection)
+            } footer: {
+                Text(settings.ocrAccuracy.detail)
+            }
+        }
+        .codFormStyle()
+        .navigationTitle("Text Recognition")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - Photos album
+
+private struct PhotosAlbumView: View {
+    @EnvironmentObject private var settings: AppSettings
+
+    var body: some View {
+        CodForm {
+            Section {
+                Toggle("Save to a dedicated album", isOn: $settings.saveToDedicatedAlbum)
+                if settings.saveToDedicatedAlbum {
+                    HStack {
+                        Text("Album name")
+                        Spacer()
+                        TextField("Cod", text: $settings.albumName)
+                            .multilineTextAlignment(.trailing)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } footer: {
+                Text("Dedicated albums require Full Photos Access. With Limited or Add-Only access, Cod saves to Recents instead.")
+            }
+        }
+        .codFormStyle()
+        .navigationTitle("Save to an Album")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

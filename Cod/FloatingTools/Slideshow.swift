@@ -31,6 +31,8 @@ enum Slideshow {
   final class Staged: @unchecked Sendable {
     private let folder: URL
     private(set) var names: [String] = []
+    /// Width over height of each picture, in order.
+    private(set) var ratios: [Double] = []
     private var isFinished = false
 
     init() throws {
@@ -49,6 +51,7 @@ enum Slideshow {
       let name = UUID().uuidString + ".jpg"
       try data.write(to: folder.appendingPathComponent(name), options: .atomic)
       names.append(name)
+      ratios.append(bounded.size.width / max(1, bounded.size.height))
     }
 
     /// Moves the pictures into place and returns their names, in order.
@@ -73,6 +76,24 @@ enum Slideshow {
       isFinished = true
       try? FileManager.default.removeItem(at: folder)
     }
+  }
+
+  /// The proportions most of the pictures share, so as many as possible fill
+  /// the window whole. The earliest wins a tie.
+  static func bestRatio(_ ratios: [Double]) -> Double? {
+    let usable = ratios.filter { $0.isFinite && $0 > 0 }
+    func matches(_ ratio: Double) -> Int { usable.filter { abs(log($0 / ratio)) < 0.03 }.count }
+    guard let most = usable.map(matches).max() else { return nil }
+    return usable.first { matches($0) == most }
+  }
+
+  /// About as many pixels as the other window shapes. Very long pictures are
+  /// held to a shape a floating window can still show.
+  static func canvas(ratio: Double) -> CGSize {
+    let area = FloatWindowShape.wide.size.width * FloatWindowShape.wide.size.height
+    let bounded = min(2.4, max(1 / 2.4, ratio))
+    func even(_ value: Double) -> CGFloat { CGFloat((value / 2).rounded() * 2) }
+    return CGSize(width: even((area * bounded).squareRoot()), height: even((area / bounded).squareRoot()))
   }
 
   static var stagingDirectory: URL { directory.appendingPathComponent("Preparing", isDirectory: true) }

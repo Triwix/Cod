@@ -52,6 +52,9 @@ final class LaunchFlowTests: XCTestCase {
         expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: settingsTab)
         waitForExpectations(timeout: 5)
         settingsTab.tap()
+        let editor = cod.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Crop editor'")).firstMatch
+        for _ in 0..<6 where !editor.isHittable { cod.swipeUp() }
+        editor.tap()
         let actionBar = cod.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Action bar'")).firstMatch
         for _ in 0..<6 where !actionBar.isHittable { cod.swipeUp() }
         XCTAssertTrue(actionBar.isHittable, cod.debugDescription)

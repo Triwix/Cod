@@ -71,14 +71,15 @@ struct ToastView: View {
 }
 
 extension View {
-    /// Presents a transient toast at the top of the screen.
-    func toast(_ toast: Binding<Toast?>) -> some View {
-        overlay(alignment: .top) {
+    /// Presents a transient toast at the top of the screen, or at the bottom
+    /// where the top holds a Close button it would cover.
+    func toast(_ toast: Binding<Toast?>, edge: VerticalEdge = .top) -> some View {
+        overlay(alignment: edge == .top ? .top : .bottom) {
             if let current = toast.wrappedValue {
                 ToastView(toast: current)
-                    .padding(.top, 8)
+                    .padding(edge == .top ? .top : .bottom, 8)
                     .padding(.horizontal, 12)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .transition(.move(edge: edge == .top ? .top : .bottom).combined(with: .opacity))
                     .id(current.id)
                     .task(id: current.id) {
                         UIAccessibility.post(notification: .announcement, argument: [current.title, current.detail].compactMap { $0 }.joined(separator: ". "))
