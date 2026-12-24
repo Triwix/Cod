@@ -279,10 +279,6 @@ struct SettingsView: View {
                 value:
                     "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"))"
             )
-        } footer: {
-            Text("Inspired by Snapper.")
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.top, 8)
         }
     }
 }
@@ -526,6 +522,7 @@ struct ActionOrderView: View {
             }
         }
         .environment(\.editMode, .constant(.active))
+        .codFormStyle()
         .navigationTitle("Action Bar")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -567,6 +564,7 @@ struct OCRLanguageView: View {
                 )
             }
         }
+        .codFormStyle()
         .navigationTitle("Languages")
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -598,45 +596,43 @@ struct CapabilitiesView: View {
 
     var body: some View {
         CodList {
-            Section("Works") {
-                row("Crop any region of a screenshot", true)
-                row("Frozen image while you select", true)
-                row("Picture in Picture over other apps", pip.isSupported)
-                row("OCR with language + accuracy control", true)
-                row("QR and barcode scanning", true)
-                row("Screenshot history, searchable by text", true)
-                row("Dedicated Photos album", true)
-                row("Save shared images to Cod", true)
-                row("One-gesture capture via Back Tap + Shortcuts", true)
-            }
-
-            Section("Not possible without a jailbreak") {
-                row("Draw a crop box directly over another app", false)
-                row("Freeze another app's live UI", false)
-                row("Replace the volume-up + side button gesture", false)
-                row("Silently intercept every screenshot", false)
-                row("Several independent overlays over other apps", false)
-            }
-
             Section {
-                Text(
-                    "Cod uses Picture in Picture for one floating image; only one PiP window can be active at a time. New floating windows start while Cod is open. iOS controls the floating window's appearance and resizing. Cod can't automatically return to an arbitrary source screen using public APIs."
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                CodRowLabel("Pictures, videos and GIFs", systemImage: "photo.on.rectangle")
+                CodRowLabel("PDFs, documents, notes and scripts", systemImage: "doc.text")
+                CodRowLabel("Timers, clocks and live readings", systemImage: "timer")
+                CodRowLabel("Start in one gesture", systemImage: "hand.tap", detail: "Back Tap and Shortcuts")
+            } header: { Text("Float over other apps") } footer: {
+                if !pip.isSupported { Text("This device doesn't support Picture in Picture, so Cod can't float here.") }
+            }
+            Section("Crop and read") {
+                CodRowLabel("Crop any part of a screenshot", systemImage: "crop", detail: "The image stays frozen while you select")
+                CodRowLabel("Read text in pictures", systemImage: "text.viewfinder", detail: "Choose the languages and accuracy")
+                CodRowLabel("Scan QR codes and barcodes", systemImage: "qrcode.viewfinder")
+            }
+            Section("Keep") {
+                CodRowLabel("Recents you can search by text", systemImage: "clock.arrow.circlepath")
+                CodRowLabel("Your own Photos album", systemImage: "rectangle.stack")
+                CodRowLabel("Images shared from other apps", systemImage: "square.and.arrow.down")
+            }
+            Section {
+                limit("Drawing a crop box over another app", "Take a screenshot, then crop it in Cod")
+                limit("Freezing another app's screen", "A screenshot holds it still")
+                limit("Replacing the screenshot buttons", "Use Back Tap or the Action Button")
+                limit("Catching every screenshot by itself", "Cod can offer new ones when you open it")
+                limit("Several floating windows at once", "An image set steps through several pictures")
+            } header: { Text("What iOS doesn't allow") } footer: {
+                VStack(spacing: 28) {
+                    Text("Cod floats with Picture in Picture, and only one window can be active at a time. New windows start while Cod is open. iOS controls the window's look and resizing, and Cod can't return you to the app you came from.")
+                    Text("Inspired by Snapper.").frame(maxWidth: .infinity, alignment: .center)
+                }
             }
         }
-        .navigationTitle("Capabilities")
+        .codFormStyle()
+        .navigationTitle("What Cod Can and Can't Do")
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func row(_ title: String, _ available: Bool) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: available ? "checkmark.circle.fill" : "xmark.circle.fill")
-                .foregroundStyle(available ? .green : .secondary)
-            Text(title)
-                .font(.subheadline)
-            Spacer(minLength: 0)
-        }
+    private func limit(_ title: String, _ instead: String) -> some View {
+        CodRowLabel(title, systemImage: "minus.circle", detail: instead)
     }
 }

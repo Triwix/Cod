@@ -86,17 +86,12 @@ struct SavedReferencesView: View {
       Section {
         NavigationLink("New Text or Script") { FloatingTextView() }
       }
-      Section("Quick launch") {
-        Text(
-          "In Shortcuts, add Float Saved Reference and choose a card, preset or starred image. You can assign that Shortcut to Back Tap or the Action Button."
-        )
-        Text(
-          "On iOS 18 or later, add Cod's Float Saved Reference widget to your Home Screen, or its configurable control in Control Center or while editing Lock Screen controls. Then choose your reference."
-        )
-        Text(
-          "These supported system actions open Cod to start PiP; they may require unlocking. Cod doesn't switch back to another app automatically. Widget labels show names, not the contents of your references."
-        )
-      }.font(.footnote).foregroundStyle(.secondary)
+      Section {
+        CodRowLabel("Shortcut", systemImage: "square.2.layers.3d", detail: "In Shortcuts, add Float Saved Reference and choose a card, preset or starred image. You can assign that Shortcut to Back Tap or the Action Button.")
+        CodRowLabel("Widget or control", systemImage: "square.grid.2x2", detail: "On iOS 18 or later, add Cod's Float Saved Reference widget to your Home Screen, or its configurable control in Control Center or while editing Lock Screen controls. Then choose your reference.")
+      } header: { Text("Quick launch") } footer: {
+        Text("These supported system actions open Cod to start PiP; they may require unlocking. Cod doesn't switch back to another app automatically. Widget labels show names, not the contents of your references.")
+      }
     }
     .searchable(
       text: $query, placement: .navigationBarDrawer(displayMode: .always),

@@ -8,11 +8,14 @@ struct OneTapFloatGuide: View {
     var body: some View {
         CodList {
             Section {
-                Label("Your image. Over any app.", systemImage: "pip.enter").font(.title2.weight(.semibold))
-                Text(
-                    "Choose the route that fits you. Cod opens to start Picture in Picture; switch apps once the image is floating."
-                )
-                .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Your image. Over any app.").font(.title2.weight(.semibold))
+                    Text(
+                        "Choose the route that fits you. Cod opens to start Picture in Picture; switch apps once the image is floating."
+                    )
+                    .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
             }
 
             Section {
@@ -141,7 +144,7 @@ struct OneTapFloatGuide: View {
             }
         }
         .codFormStyle()
-        .navigationTitle("Floating Guide")
+        .navigationTitle("Set Up Fast Floating")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $installingShortcut) { shortcut in
             if let url = shortcut.fileURL { ShortcutInstaller(url: url) }
@@ -158,6 +161,7 @@ struct OneTapFloatGuide: View {
                     .font(.body.weight(.medium)).frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(CodActionStyle())
+            .listRowSeparator(.hidden)
             .accessibilityIdentifier(Self.installIdentifier(shortcut))
         } else {
             Text(

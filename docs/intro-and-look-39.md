@@ -57,7 +57,11 @@ December 24, 2026. The owner asked for a justified fourth tab and a tidier Setti
 - **Settings** keeps every option. Floating and Recents stay on the first page.
   New screenshots, Crop editor, Text recognition and Save to an album are pages that
   show their current value.
-  The page ends with "Inspired by Snapper.", in exactly those words and without a link.
+- **What Cod can and can't do** groups what works, then says what iOS doesn't allow and
+  what to do instead. It ends with "Inspired by Snapper.", in exactly those words and
+  without a link. The app never mentions jailbreaking.
+- **Privacy** starts with three plain points. Every paragraph of the full text sits
+  unchanged in a row that opens. Change the text there and in the hosted policy together.
 
 ## Everything else
 

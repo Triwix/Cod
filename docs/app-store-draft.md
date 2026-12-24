@@ -227,7 +227,7 @@ pitch. Use only content the owner has rights to.
 | 1 | **Crop any screen. Float it on top.** | A cropped snippet floating over another app | Phone |
 | 2 | **Snip just the part you need.** | Crop editor with a selection and the action bar | Simulator |
 | 3 | **Copy text from any snip.** | Copy Text result | Simulator |
-| 4 | **Back Tap to snip. Share to float.** | Floating Guide with the ready-made Shortcuts | Simulator |
+| 4 | **Back Tap to snip. Share to float.** | Set Up Fast Floating with the ready-made Shortcuts | Simulator |
 | 5 | **Built for Shortcuts.** | Cod's actions in the Shortcuts editor | Phone |
 | 6 | **Scan QR codes and barcodes.** | Scan Code result | Phone |
 | 7 | **Timers, PDFs, teleprompter and more.** | A Pro tool floating over an app | Phone |

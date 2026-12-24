@@ -71,7 +71,7 @@ struct HomeView: View {
                 toolSections
                 if settings.hasCompletedIntroduction, !settings.hasDismissedFloatSetupTip {
                     Section { setupCard.listRowBackground(Color.codCard) } header: {
-                        Text("Quick setup").modifier(SectionTitle())
+                        Text("Quick setup").modifier(SectionTitle()).padding(.bottom, 8).listRowInsets(OpenRow.captionInsets)
                     }
                 }
             }

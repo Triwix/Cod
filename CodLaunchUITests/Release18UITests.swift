@@ -79,7 +79,7 @@ final class Release18UITests: XCTestCase {
       if index == 3 { break }
     }
     cod.buttons["intro-setup"].tap()
-    XCTAssertTrue(cod.navigationBars["Floating Guide"].waitForExistence(timeout: 5))
+    XCTAssertTrue(cod.navigationBars["Set Up Fast Floating"].waitForExistence(timeout: 5))
     XCTAssertTrue(cod.buttons["install-share-shortcut"].waitForExistence(timeout: 5))
     cod.navigationBars.buttons.firstMatch.tap()
     XCTAssertTrue(cod.buttons["intro-shortcut-ideas"].waitForExistence(timeout: 5))
@@ -133,6 +133,39 @@ final class Release18UITests: XCTestCase {
           .press(forDuration: 0.05, thenDragTo: cod.coordinate(withNormalizedOffset: .init(dx: 0.9, dy: 0.4)))
         expectPage(page, "round \(round), back to \(page)")
       }
+    }
+  }
+
+  func testAboutPagesReadPlainlyAndKeepTheFullText() {
+    for look in ["--light-ui-test", "--dark-ui-test"] {
+      cod.launchArguments = ["--launch-ui-test", look]
+      cod.launch()
+      cod.tabBars.buttons["Settings"].tap()
+      let about = cod.buttons["What Cod can and can't do"]
+      reveal(about)
+      XCTAssertFalse(cod.staticTexts["Inspired by Snapper."].exists, "The credit is on the page, not in Settings")
+      about.tap()
+      XCTAssertTrue(cod.navigationBars["What Cod Can and Can't Do"].waitForExistence(timeout: 5))
+      capture("About top \(look)")
+      reveal(cod.staticTexts["Inspired by Snapper."])
+      XCTAssertTrue(cod.staticTexts["What iOS doesn't allow"].exists)
+      XCTAssertEqual(cod.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'jailbr'")).count, 0)
+      capture("About bottom \(look)")
+      cod.navigationBars.buttons.firstMatch.tap()
+
+      let privacy = cod.buttons["Privacy"]
+      reveal(privacy)
+      privacy.tap()
+      let topic = cod.buttons["Widgets and controls"]
+      XCTAssertTrue(topic.waitForExistence(timeout: 5))
+      let text = cod.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Saved cards and a catalog'")).firstMatch
+      XCTAssertFalse(text.exists)
+      capture("Privacy \(look)")
+      topic.tap()
+      XCTAssertTrue(text.waitForExistence(timeout: 5))
+      capture("Privacy open \(look)")
+      reveal(cod.buttons["Purchases"])
+      capture("Privacy bottom \(look)")
     }
   }
 

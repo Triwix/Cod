@@ -66,7 +66,7 @@ struct CodRowLabel: View {
             }
             .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(minHeight: 44, alignment: .leading)
+        .frame(minHeight: detail == nil ? 28 : 44, alignment: .leading)
     }
 }
 

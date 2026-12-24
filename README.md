@@ -3,7 +3,7 @@
 Float an image over other apps with iOS Picture in Picture, or crop, copy,
 recognize text, scan barcodes, and keep snippets inside Cod.
 
-Design inspiration: the Snapper jailbreak tweak. This credits the inspiration,
+Design inspiration: Snapper. This credits the inspiration,
 not an affiliation or endorsement. Cod uses documented Apple APIs on standard iOS.
 Keep this development credit separate from App Store branding and listing copy.
 

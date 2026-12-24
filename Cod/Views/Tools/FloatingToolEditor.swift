@@ -725,7 +725,9 @@ private struct FloatingTimeZonePicker: View {
           if selection == identifier { Image(systemName: "checkmark") }
         }
       }
+      .listRowBackground(Color.codCard)
     }
+    .codFormStyle()
     .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search time zones")
     .navigationTitle("Time Zone")
   }
