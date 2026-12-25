@@ -10,13 +10,13 @@ Five pages. The owner asked for a full guide that the question mark replays, the
 for one path, then for no more than about five pages with Pro at the end
 (December 24, 2026):
 
-1. **Keep anything in view:** four screens that change by themselves: a timer on the
-   Home Screen, a recipe over a grocery page, a booking code over a check-in form
-   and a playing video over notes. A window can only be looked at, so no example
+1. **Keep anything in view:** five screens that change by themselves: a timer on the
+   Home Screen, a script scrolling over a video call, a recipe over a grocery page,
+   a booking code over a check-in form and a playing video over notes. A window can only be looked at, so no example
    may suggest typing in it.
 2. **Tap it, then float it:** the steps, then the same window over three apps.
-3. **Float almost anything:** one window for each kind. The script scrolls over a
-   video call and the video plays, unless Reduce Motion is on.
+3. **Float almost anything:** eight windows of the same size, one for each kind. The
+   video plays and the script scrolls, unless Reduce Motion is on.
 4. **Start it from anywhere:** Back Tap on a real iPhone beside the Share Sheet,
    Siri, the Action Button, Control Center, widgets, NFC and automations. Set Up
    Shortcuts opens every installer; Get Ideas opens Shortcut ideas.

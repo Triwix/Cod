@@ -32,7 +32,7 @@ private extension Color {
   static let cropped: UIImage? = UIImage(named: "ExampleScreenshot")?.cgImage?.cropping(to: steps).map(UIImage.init(cgImage:))
 }
 
-/// Cod's window over four everyday screens, one after another. Each screen has
+/// Cod's window over five everyday screens, one after another. Each screen has
 /// the window someone would want there.
 struct OverAnyAppPicture: View {
   let isShown: Bool
@@ -40,8 +40,10 @@ struct OverAnyAppPicture: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   enum Scene: Int, CaseIterable {
-    case home, shop, checkIn, notes
+    case home, call, shop, checkIn, notes
     var next: Scene { Scene(rawValue: rawValue + 1) ?? .home }
+    /// The script needs a moment longer to be seen moving.
+    var seconds: Double { self == .call ? 4.5 : 2.8 }
   }
 
   var body: some View {
@@ -60,7 +62,7 @@ struct OverAnyAppPicture: View {
     .environment(\.colorScheme, .light)
     .task(id: isShown) {
       guard isShown else { return }
-      while (try? await Task.sleep(for: .seconds(2.8))) != nil {
+      while (try? await Task.sleep(for: .seconds(scene.seconds))) != nil {
         withAnimation(.easeInOut(duration: 0.5)) { scene = scene.next }
       }
     }
@@ -69,6 +71,7 @@ struct OverAnyAppPicture: View {
   @ViewBuilder private func screen(_ item: Scene) -> some View {
     switch item {
     case .home: HomeScreen()
+    case .call: CallScreen()
     case .shop: ShopScreen()
     case .checkIn: CheckInScreen()
     case .notes: NotesScreen()
@@ -78,6 +81,9 @@ struct OverAnyAppPicture: View {
   @ViewBuilder private func window(_ item: Scene) -> some View {
     switch item {
     case .home: picture(Self.timer, width: 214).position(x: 226, y: 132)
+    case .call:
+      ScrollingScript(isShown: isShown, fontSize: 16).frame(width: 268, height: 128)
+        .modifier(FloatingWindow()).position(x: 180, y: 122)
     case .shop: picture(RecipePicture.cropped, width: 232).position(x: 222, y: 282)
     case .checkIn: BookingPicture().modifier(FloatingWindow()).position(x: 214, y: 342)
     case .notes:
@@ -164,6 +170,42 @@ private struct HomeScreen: View {
   private func app(_ index: Int) -> some View {
     RoundedRectangle(cornerRadius: 15, style: .continuous).fill(tints[index].gradient)
       .frame(width: 62, height: 62)
+  }
+}
+
+/// A video call, under the script being read on it.
+private struct CallScreen: View {
+  var body: some View {
+    PictureCanvas(background: Color(white: 0.09)) {
+      VStack(spacing: 0) {
+        StatusBar(time: "9:41").foregroundStyle(.white)
+        person("Ana", .init(red: 0.24, green: 0.42, blue: 0.56), size: 104)
+          .overlay(alignment: .bottomTrailing) {
+            person("", .init(red: 0.50, green: 0.36, blue: 0.52), size: 40)
+              .frame(width: 84, height: 104)
+              .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color(white: 0.09), lineWidth: 3) }
+              .padding(10)
+          }
+          .padding(.horizontal, 14)
+        HStack(spacing: 18) {
+          control("mic.fill", Color(white: 0.26)); control("video.fill", Color(white: 0.26)); control("phone.down.fill", .red)
+        }
+        .padding(.vertical, 14)
+      }
+    }
+  }
+
+  private func person(_ name: String, _ color: Color, size: Double) -> some View {
+    RoundedRectangle(cornerRadius: 18, style: .continuous).fill(color.gradient)
+      .overlay(alignment: .bottom) {
+        Image(systemName: "person.fill").font(.system(size: size)).foregroundStyle(.white.opacity(0.85)).padding(.bottom, size * 0.4)
+      }
+      .overlay(alignment: .bottomLeading) { Text(name).font(.footnote.weight(.semibold)).foregroundStyle(.white).padding(10) }
+  }
+
+  private func control(_ icon: String, _ fill: Color) -> some View {
+    Image(systemName: icon).font(.body.weight(.semibold)).foregroundStyle(.white)
+      .frame(width: 62, height: 44).background(fill, in: Capsule())
   }
 }
 
@@ -416,26 +458,21 @@ struct ThreeStepsPicture: View {
   }
 }
 
-/// One window for each kind of thing Cod floats. The script and the video move.
+/// One window for each kind of thing Cod floats. The video and the script move.
 struct EverythingPicture: View {
   let isShown: Bool
 
   var body: some View {
     PictureCanvas {
-      VStack(spacing: 9) {
-        window("Notes and scripts", width: 312, height: 134) { MeetingPicture(isShown: isShown) }
-        HStack(spacing: 16) {
-          window("Photos") { photo("ExampleLake") }
-          window("Videos and GIFs") { ExampleVideo(plays: isShown) }
-        }
-        HStack(spacing: 16) {
-          window("PDFs and documents") { page }
-          window("Web videos") { browser }
-        }
-        HStack(spacing: 16) {
-          window("Timers and clocks") { tool(.countdown) }
-          window("Battery and network") { tool(.system) }
-        }
+      LazyVGrid(columns: Array(repeating: GridItem(.fixed(150), spacing: 16), count: 2), spacing: 12) {
+        window("Photos") { photo("ExampleLake") }
+        window("Videos and GIFs") { ExampleVideo(plays: isShown) }
+        window("PDFs and documents") { page }
+        window("Notes and scripts") { ScrollingScript(isShown: isShown, fontSize: 10) }
+        window("Timers and clocks") { tool(.countdown) }
+        window("World Clock") { tool(.worldClock) }
+        window("Web videos") { browser }
+        window("Battery and network") { tool(.system) }
       }
       .environment(\.colorScheme, .light)
     }
@@ -449,7 +486,7 @@ struct EverythingPicture: View {
         Text("PDF").font(.caption2.weight(.bold)).foregroundStyle(.white)
           .padding(.horizontal, 5).padding(.vertical, 1).background(.red, in: RoundedRectangle(cornerRadius: 4))
       }
-      ForEach([118.0, 104, 112], id: \.self) { Capsule().fill(Color(white: 0.8)).frame(width: $0, height: 4) }
+      ForEach([110.0, 98, 106, 64], id: \.self) { Capsule().fill(Color(white: 0.8)).frame(width: $0, height: 4) }
     }
     .padding(.horizontal, 12).frame(maxWidth: .infinity, maxHeight: .infinity).background(.white)
   }
@@ -464,7 +501,7 @@ struct EverythingPicture: View {
       .font(.system(size: 8, weight: .medium)).foregroundStyle(Color(white: 0.35))
       .frame(maxWidth: .infinity).frame(height: 13).background(Color(white: 0.9), in: Capsule())
       .padding(.horizontal, 10).frame(height: 19).background(.white)
-      photo("ExampleDunes").frame(height: 45).clipped()
+      photo("ExampleDunes").frame(height: 56).clipped()
         .overlay(alignment: .bottom) {
           Capsule().fill(.white.opacity(0.5)).frame(height: 3)
             .overlay(alignment: .leading) { Capsule().fill(.red).frame(width: 52) }
@@ -479,20 +516,19 @@ struct EverythingPicture: View {
   private func tool(_ kind: FloatingToolKind) -> some View { ToolPreview(setup: .init(kind: kind), isLive: false) }
 
   /// Nothing sits behind the content, so no lighter edge shows at its corners.
-  private func window<Content: View>(
-    _ title: String, width: Double = 148, height: Double = 64, @ViewBuilder _ content: () -> Content
-  ) -> some View {
-    VStack(spacing: 4) {
-      content().frame(width: width, height: height)
-        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+  private func window<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
+    VStack(spacing: 5) {
+      content().frame(width: 134, height: 75)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
       Text(title).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.85)).lineLimit(1).fixedSize()
     }
   }
 }
 
-/// A script scrolling over a video call.
-private struct MeetingPicture: View {
+/// A teleprompter window. The script moves while its page is on screen.
+private struct ScrollingScript: View {
   let isShown: Bool
+  let fontSize: Double
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var started = Date.now
 
@@ -508,63 +544,33 @@ private struct MeetingPicture: View {
     """
 
   var body: some View {
-    ZStack(alignment: .topTrailing) {
-      Color(white: 0.09)
-      VStack(spacing: 6) {
-        HStack(spacing: 6) {
-          VStack(spacing: 6) {
-            person("Ana", .init(red: 0.24, green: 0.42, blue: 0.56))
-            person("Sam", .init(red: 0.50, green: 0.36, blue: 0.52))
-          }
-          .frame(width: 118)
-          person("", .init(red: 0.26, green: 0.46, blue: 0.40))
-        }
-        HStack(spacing: 10) {
-          control("mic.fill", Color(white: 0.26)); control("video.fill", Color(white: 0.26)); control("phone.down.fill", .red)
-        }
+    TimelineView(.animation(paused: !isShown || reduceMotion)) { tick in
+      let lines = Text(Self.script).font(.system(size: fontSize, weight: .medium)).foregroundStyle(.white)
+        .frame(maxWidth: .infinity, alignment: .topLeading).fixedSize(horizontal: false, vertical: true)
+      // The window keeps its size; the script is as tall as it needs.
+      Color(white: 0.13).overlay(alignment: .top) {
+        // Two copies, so the end runs into the start.
+        VStack(spacing: 0) { lines; lines }
+          .modifier(Scroll(
+            seconds: reduceMotion ? 0 : max(0, tick.date.timeIntervalSince(started) - 1), speed: fontSize, top: fontSize * 0.7))
+          .padding(.horizontal, fontSize * 0.8)
       }
-      .padding(6)
-      script.padding(.top, 14).padding(.trailing, 15)
     }
+    .clipped()
     .onChange(of: isShown) { _, shown in if shown { started = .now } }
-  }
-
-  private var script: some View {
-    let window = RoundedRectangle(cornerRadius: 9, style: .continuous)
-    return TimelineView(.animation(paused: !isShown || reduceMotion)) { tick in
-      let lines = Text(Self.script).font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
-        .frame(width: 140, alignment: .topLeading).fixedSize(horizontal: false, vertical: true)
-      // Two copies, so the end runs into the start.
-      VStack(spacing: 0) { lines; lines }
-        .modifier(Scroll(seconds: reduceMotion ? 0 : max(0, tick.date.timeIntervalSince(started) - 1)))
-    }
-    .frame(width: 158, height: 76, alignment: .top)
-    .background(.black)
-    .clipShape(window)
-    .shadow(color: .black.opacity(0.6), radius: 8, y: 4)
   }
 
   /// Moves up at reading speed and starts over after one copy.
   private struct Scroll: ViewModifier {
     let seconds: Double
+    let speed: Double
+    let top: Double
     @State private var height = 1.0
     func body(content: Content) -> some View {
       content
         .background { GeometryReader { space in Color.clear.onAppear { height = space.size.height / 2 } } }
-        .offset(y: 8 - (seconds * 11).truncatingRemainder(dividingBy: height))
+        .offset(y: top - (seconds * speed).truncatingRemainder(dividingBy: height))
     }
-  }
-
-  private func person(_ name: String, _ color: Color) -> some View {
-    RoundedRectangle(cornerRadius: 9, style: .continuous).fill(color.gradient)
-      .overlay { Image(systemName: "person.fill").font(.system(size: 28)).foregroundStyle(.white.opacity(0.85)).offset(y: 5) }
-      .overlay(alignment: .bottomLeading) { Text(name).font(.caption2.weight(.semibold)).foregroundStyle(.white).padding(6) }
-      .clipped()
-  }
-
-  private func control(_ icon: String, _ fill: Color) -> some View {
-    Image(systemName: icon).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
-      .frame(width: 36, height: 24).background(fill, in: Capsule())
   }
 }
 

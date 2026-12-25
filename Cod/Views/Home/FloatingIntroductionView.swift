@@ -209,9 +209,9 @@ enum IntroPage: Int, CaseIterable, Identifiable {
   /// What the picture shows, for VoiceOver.
   var pictureLabel: String {
     switch self {
-    case .keep: return "A timer over the Home Screen, a recipe over a grocery page, a booking code over a check-in form and a video over notes"
+    case .keep: return "A timer over the Home Screen, a script scrolling over a video call, a recipe over a grocery page, a booking code over a check-in form and a video over notes"
     case .steps: return "One, tap a picture or tool. Two, tap Float, or crop a part. Three, use any app. The same window stays on top of messages, the web and maps"
-    case .everything: return "A script scrolling over a video call, photos, videos and GIFs, PDFs and documents, web videos, timers and clocks, battery and network"
+    case .everything: return "Photos, videos and GIFs, PDFs and documents, notes and scripts, timers and clocks, World Clock, web videos, battery and network"
     case .anywhere: return "Double-tap the back of your iPhone, share a photo, ask Siri, press the Action Button, or use Control Center, a Home Screen widget, an NFC sticker or any automation"
     case .pro: return "Free has photos, cropping, Timer, Stopwatch, Current Time, Back Tap and Safari Video. Pro adds " + ProFeature.allCases.map(\.title).joined(separator: ", ")
     }
